@@ -49,6 +49,7 @@ export interface DepartmentRoute {
   name: string;
   phoneNumber: string;
   description: string;
+  keypadDigit?: string;
 }
 
 export interface KnowledgeFAQ {

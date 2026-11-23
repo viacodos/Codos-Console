@@ -197,6 +197,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         phoneNumber: "+1 (415) 392-8810",
         description:
           "Transfer when caller asks for bridal group bookings or front desk coordinator.",
+        keypadDigit: "1",
       },
       {
         id: "dept_salon_2",
@@ -204,6 +205,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         phoneNumber: "+1 (415) 392-8899",
         description:
           "Transfer for urgent complaints or VIP stylist requests.",
+        keypadDigit: "2",
       },
     ],
     defaultFaqs: [
@@ -270,6 +272,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         phoneNumber: "+1 (415) 842-1011",
         description:
           "Transfer immediately if caller reports severe bleeding, trauma, or post-op fever.",
+        keypadDigit: "1",
       },
       {
         id: "dept_clinic_2",
@@ -277,6 +280,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         phoneNumber: "+1 (415) 842-1022",
         description:
           "Transfer for insurance pre-authorizations and copay inquiries.",
+        keypadDigit: "2",
       },
     ],
     defaultFaqs: [
@@ -327,6 +331,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         name: "24/7 Emergency Flight Rebooking",
         phoneNumber: "+1 (415) 710-4491",
         description: "Transfer when traveler has a delayed or cancelled flight.",
+        keypadDigit: "1",
       },
     ],
     defaultFaqs: [
@@ -362,6 +367,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         phoneNumber: "+1 (415) 601-3310",
         description:
           "Transfer for urgent court filing deadlines or existing client case updates.",
+        keypadDigit: "1",
       },
     ],
     defaultFaqs: [
@@ -395,6 +401,7 @@ export const INDUSTRY_TEMPLATES: Record<IndustryType, IndustryTemplateData> = {
         name: "Main Reception Desk",
         phoneNumber: "+1 (415) 601-2000",
         description: "Transfer when caller requests a live human representative.",
+        keypadDigit: "1",
       },
     ],
     defaultFaqs: [

@@ -68,6 +68,7 @@ export interface OnboardingStoreState {
   addService: (service: ServiceItem) => void;
   removeService: (id: string) => void;
   addDepartment: (dept: DepartmentRoute) => void;
+  updateDepartment: (id: string, updates: Partial<DepartmentRoute>) => void;
   removeDepartment: (id: string) => void;
   addFaq: (faq: KnowledgeFAQ) => void;
   removeFaq: (id: string) => void;
@@ -377,6 +378,10 @@ export const CallColleagueProvider: React.FC<{
       setServices((prev) => prev.filter((s) => s.id !== id)),
 
     addDepartment: (dept) => setDepartments((prev) => [...prev, dept]),
+    updateDepartment: (id, updates) =>
+      setDepartments((prev) =>
+        prev.map((d) => (d.id === id ? { ...d, ...updates } : d))
+      ),
     removeDepartment: (id) =>
       setDepartments((prev) => prev.filter((d) => d.id !== id)),
 

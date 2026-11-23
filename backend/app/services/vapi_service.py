@@ -127,7 +127,12 @@ def compile_system_prompt(payload: dict[str, Any]) -> str:
 
     departments = payload.get("departments") or []
     depts_text = "\n".join(
-        f"- {d['name']} ({d['phoneNumber']}): Transfer when \"{d.get('description', '')}\""
+        (
+            f"- [KEYPAD PRESS {d.get('keypadDigit')}] {d['name']} ({d['phoneNumber']}): "
+            f"Transfer immediately when caller presses '{d.get('keypadDigit')}' on their keypad OR when \"{d.get('description', '')}\""
+            if str(d.get("keypadDigit") or "").strip()
+            else f"- {d['name']} ({d['phoneNumber']}): Transfer when \"{d.get('description', '')}\""
+        )
         for d in departments
     ) or "- No warm-transfer lines configured."
 
@@ -144,7 +149,7 @@ Business Timezone: {timezone}.
 === KNOWLEDGE BASE & POLICIES ===
 {faqs_text}
 
-=== CALL TRANSFER DESTINATIONS ===
+=== CALL TRANSFER DESTINATIONS & DTMF KEYPAD EXTENSIONS ===
 {depts_text}
 
 === CONVERSATION & BOOKING RULES ===
@@ -153,7 +158,7 @@ Business Timezone: {timezone}.
 3. Never book an appointment on a day marked CLOSED or outside operating hours.
 4. Before booking, always run "check_calendar_availability" first to verify open slots.
 5. Once the caller picks an available time, collect their full name and phone number, then call "book_appointment".
-6. If a caller matches any Call Transfer condition above, inform them politely and invoke the "transferCall" tool immediately.
+6. If a caller matches any Call Transfer condition above, or presses/says a configured DTMF keypad digit (e.g. "1", "2", "DTMF: 1"), inform them politely and invoke the "transferCall" tool to that destination immediately.
 7. To cancel, call "cancel_appointment" with commit=false, read the details back, and only call it again with commit=true after the caller confirms.
 8. If a tool returns success=false, follow its message; never claim a booking succeeded unless success=true."""
 
@@ -180,15 +185,26 @@ def build_vapi_assistant_dto(
     tools: list[dict[str, Any]] = []
 
     transfer_destinations = []
+    keypad_menu_parts: list[str] = []
     for dept in departments:
         e164 = normalize_e164(dept.get("phoneNumber", ""), timezone)
+        digit = str(dept.get("keypadDigit") or "").strip()
+        dept_name = dept.get("name", "our team")
+        if digit:
+            keypad_menu_parts.append(f"press {digit} for {dept_name}")
         if e164:
+            base_desc = dept.get("description", "Transfer when caller requests this department.")
+            desc = (
+                f"Transfer when caller presses keypad digit '{digit}' or says '{digit}'. {base_desc}"
+                if digit
+                else base_desc
+            )
             transfer_destinations.append(
                 {
                     "type": "number",
                     "number": e164,
-                    "message": f"I'm connecting you to {dept.get('name', 'our team')} right now. One moment please!",
-                    "description": dept.get("description", "Transfer when caller requests this department."),
+                    "message": f"I'm connecting you to {dept_name} right now. One moment please!",
+                    "description": desc,
                 }
             )
 
@@ -261,9 +277,17 @@ def build_vapi_assistant_dto(
 
     llm_provider, llm_model = resolve_vapi_llm_model(payload)
 
+    first_message = (
+        f"Hi! Thank you for calling {business_name}. This is {persona_name}, your AI receptionist. "
+        f"How can I help you today?"
+    )
+    if keypad_menu_parts:
+        menu_sentence = ", or ".join(keypad_menu_parts)
+        first_message = f"{first_message} You can also {menu_sentence}."
+
     dto: dict[str, Any] = {
         "name": f"{business_name} ({persona_name})"[:40],
-        "firstMessage": f"Hi! Thank you for calling {business_name}. This is {persona_name}, your AI receptionist. How can I help you today?",
+        "firstMessage": first_message,
         "transcriber": {
             "provider": "deepgram",
             "model": "nova-2",
@@ -289,6 +313,13 @@ def build_vapi_assistant_dto(
             "calendarEmail": payload.get("calendarEmail", ""),
         },
     }
+
+    if keypad_menu_parts:
+        dto["keypadInputPlan"] = {
+            "enabled": True,
+            "timeoutSeconds": 2,
+            "delimiters": ["#"],
+        }
 
     if server_webhook_url and server_webhook_url.startswith("https://"):
         dto["serverUrl"] = server_webhook_url

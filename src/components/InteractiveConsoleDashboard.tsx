@@ -120,7 +120,7 @@ export const InteractiveConsoleDashboard: React.FC<
 
   return (
     <div
-      className={`codos-dashboard min-h-screen flex flex-col antialiased transition-colors duration-300 ${
+      className={`codos-dashboard h-screen overflow-hidden flex flex-col antialiased transition-colors duration-300 ${
         isLightTheme
           ? "bg-[#FFFFFF] text-[#0B0B0C]"
           : "bg-[#0F172A] text-[#F1F5F9]"
@@ -214,10 +214,10 @@ export const InteractiveConsoleDashboard: React.FC<
       </header>
 
       {/* Main Body with Sidebar + Content */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Sidebar */}
         <aside
-          className={`w-64 border-r hidden md:flex flex-col justify-between p-4 flex-shrink-0 transition-colors duration-300 ${
+          className={`w-64 h-full overflow-y-auto border-r hidden md:flex flex-col justify-between p-4 flex-shrink-0 transition-colors duration-300 ${
             isLightTheme
               ? "bg-[#FFFFFF] border-[#0B0B0C]/12"
               : "bg-[#090E1A] border-[#F1F5F9]/10"

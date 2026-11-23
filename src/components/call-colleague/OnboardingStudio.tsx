@@ -609,13 +609,48 @@ export const Step2Services: React.FC = () => {
 };
 
 export const Step3Routing: React.FC = () => {
-  const { departments, addDepartment, removeDepartment, nextStep, prevStep } =
-    useOnboardingStore();
+  const {
+    departments,
+    addDepartment,
+    updateDepartment,
+    removeDepartment,
+    nextStep,
+    prevStep,
+  } = useOnboardingStore();
 
   const [name, setName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [description, setDescription] = useState("");
+  const [keypadDigit, setKeypadDigit] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
+
+  const dtmfOptions = [
+    { value: "", label: "Voice Only (No Key)" },
+    { value: "1", label: "Press 1" },
+    { value: "2", label: "Press 2" },
+    { value: "3", label: "Press 3" },
+    { value: "4", label: "Press 4" },
+    { value: "5", label: "Press 5" },
+    { value: "6", label: "Press 6" },
+    { value: "7", label: "Press 7" },
+    { value: "8", label: "Press 8" },
+    { value: "9", label: "Press 9" },
+    { value: "0", label: "Press 0 (Operator)" },
+  ];
+
+  const handleToggleAddForm = () => {
+    if (!showAddForm) {
+      const used = new Set(
+        departments.map((d) => (d.keypadDigit || "").trim()).filter(Boolean)
+      );
+      const nextFree =
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].find(
+          (k) => !used.has(k)
+        ) || "";
+      setKeypadDigit(nextFree);
+    }
+    setShowAddForm(!showAddForm);
+  };
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -628,13 +663,19 @@ export const Step3Routing: React.FC = () => {
       description:
         description.trim() ||
         "Transfer when caller requests this specific department.",
+      keypadDigit: keypadDigit.trim() || undefined,
     });
 
     setName("");
     setPhoneNumber("");
     setDescription("");
+    setKeypadDigit("");
     setShowAddForm(false);
   };
+
+  const activeKeypadDepts = departments.filter((d) =>
+    Boolean((d.keypadDigit || "").trim())
+  );
 
   return (
     <div className="space-y-6">
@@ -645,22 +686,39 @@ export const Step3Routing: React.FC = () => {
               Step 3 of 6
             </Badge>
             <h2 className="text-2xl font-bold text-white">
-              Intelligent Call Transfer & Escalation
+              Intelligent Call Transfer & DTMF Keypad Routing
             </h2>
             <p className="text-slate-400 text-sm mt-1">
-              Define when the AI should warm-transfer a caller to a live human
-              or specific department phone line.
+              Define when the AI should warm-transfer a caller by voice intent
+              or instant keypad press (&ldquo;Press 1 for Sales, Press 2 for
+              Support&rdquo;).
             </p>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setShowAddForm(!showAddForm)}
-          >
+          <Button variant="secondary" size="sm" onClick={handleToggleAddForm}>
             <Plus className="w-4 h-4" />{" "}
             {showAddForm ? "Close Form" : "Add Transfer Line"}
           </Button>
         </div>
+
+        {activeKeypadDepts.length > 0 && (
+          <div className="mb-6 p-3.5 rounded-xl bg-[#14B8A6]/10 border border-[#14B8A6]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-slate-200">
+              <span className="font-bold text-[#14B8A6] uppercase tracking-wider mr-2">
+                Live DTMF Keypad Menu Enabled:
+              </span>
+              {activeKeypadDepts.map((d, idx) => (
+                <span key={d.id} className="inline-flex items-center">
+                  {idx > 0 && <span className="mx-2 text-slate-600">•</span>}
+                  <strong className="text-white">
+                    Press {d.keypadDigit}
+                  </strong>{" "}
+                  <span className="text-slate-400 ml-1">for {d.name}</span>
+                </span>
+              ))}
+            </div>
+            <Badge variant="success">Vapi DTMF Active</Badge>
+          </div>
+        )}
 
         {showAddForm && (
           <form
@@ -672,7 +730,7 @@ export const Step3Routing: React.FC = () => {
               Destination
             </h3>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <Input
                 label="Department or Person Name"
                 placeholder="e.g., Billing & Insurance Desk"
@@ -684,6 +742,12 @@ export const Step3Routing: React.FC = () => {
                 placeholder="e.g., +1 (555) 390-1122"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
+              />
+              <Select
+                label="DTMF Keypad Shortcut (Optional)"
+                value={keypadDigit}
+                onChange={(e) => setKeypadDigit(e.target.value)}
+                options={dtmfOptions}
               />
             </div>
 
@@ -707,18 +771,21 @@ export const Step3Routing: React.FC = () => {
           {departments.map((dept) => (
             <div
               key={dept.id}
-              className="flex items-center justify-between p-4 rounded-xl bg-slate-950/60 border border-slate-800/80"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-slate-950/60 border border-slate-800/80"
             >
               <div className="flex items-start gap-3.5">
                 <div className="p-2.5 rounded-lg bg-[#14B8A6]/15 text-[#14B8A6] mt-0.5">
                   <PhoneForwarded className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h4 className="font-semibold text-white text-sm">
                       {dept.name}
                     </h4>
                     <Badge variant="info">{dept.phoneNumber}</Badge>
+                    {dept.keypadDigit && (
+                      <Badge variant="warning">Press {dept.keypadDigit}</Badge>
+                    )}
                   </div>
                   <p className="text-xs text-slate-400 mt-1">
                     <span className="text-slate-500 font-medium">Trigger:</span>{" "}
@@ -727,12 +794,31 @@ export const Step3Routing: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                onClick={() => removeDepartment(dept.id)}
-                className="p-2 text-slate-500 hover:text-rose-400 transition cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                <select
+                  aria-label={`Keypad key for ${dept.name}`}
+                  value={dept.keypadDigit || ""}
+                  onChange={(e) =>
+                    updateDepartment(dept.id, {
+                      keypadDigit: e.target.value || undefined,
+                    })
+                  }
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#14B8A6] focus:outline-none cursor-pointer"
+                >
+                  {dtmfOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => removeDepartment(dept.id)}
+                  className="p-2 text-slate-500 hover:text-rose-400 transition cursor-pointer"
+                  title="Remove Department"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           ))}
         </div>

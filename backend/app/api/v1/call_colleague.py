@@ -97,6 +97,7 @@ def _serialize_tenant(t: CcTenant) -> dict[str, Any]:
                 "name": d.name,
                 "phoneNumber": d.phone_number,
                 "description": d.description,
+                "keypadDigit": getattr(d, "keypad_digit", None) or None,
             }
             for d in t.departments
         ],
@@ -328,6 +329,7 @@ async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
         )
 
     for d in payload.get("departments") or []:
+        raw_digit = str(d.get("keypadDigit") or "").strip()[:4]
         db.add(
             CcDepartment(
                 id=f"{agent_id}_{d['id']}"[:64],
@@ -335,6 +337,7 @@ async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
                 name=d["name"],
                 phone_number=d["phoneNumber"],
                 description=d.get("description", ""),
+                keypad_digit=raw_digit or None,
             )
         )
 
@@ -431,6 +434,7 @@ async def update_agent(
             delete(CcDepartment).where(CcDepartment.tenant_id == tenant.id)
         )
         for d in updates["departments"]:
+            raw_digit = str(d.get("keypadDigit") or "").strip()[:4]
             db.add(
                 CcDepartment(
                     id=f"{tenant.id}_{d['id']}"[:64],
@@ -438,6 +442,7 @@ async def update_agent(
                     name=d["name"],
                     phone_number=d["phoneNumber"],
                     description=d.get("description", ""),
+                    keypad_digit=raw_digit or None,
                 )
             )
 

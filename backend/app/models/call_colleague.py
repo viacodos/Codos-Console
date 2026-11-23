@@ -119,6 +119,7 @@ class CcDepartment(Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     phone_number: Mapped[str] = mapped_column(String(40), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    keypad_digit: Mapped[str | None] = mapped_column(String(4), nullable=True)
 
     tenant: Mapped["CcTenant"] = relationship(back_populates="departments")
 

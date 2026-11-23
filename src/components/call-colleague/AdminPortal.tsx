@@ -1126,6 +1126,7 @@ export const AgentSettingsView: React.FC = () => {
   const [deptName, setDeptName] = useState("");
   const [deptPhone, setDeptPhone] = useState("");
   const [deptDesc, setDeptDesc] = useState("");
+  const [deptKeypad, setDeptKeypad] = useState("");
 
   const [faqModalOpen, setFaqModalOpen] = useState(false);
   const [editingFaq, setEditingFaq] = useState<KnowledgeFAQ | null>(null);
@@ -1197,6 +1198,16 @@ export const AgentSettingsView: React.FC = () => {
     setDeptName("");
     setDeptPhone("");
     setDeptDesc("");
+    const used = new Set(
+      (user.departments || [])
+        .map((d) => (d.keypadDigit || "").trim())
+        .filter(Boolean)
+    );
+    const nextDigit =
+      ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].find(
+        (k) => !used.has(k)
+      ) || "";
+    setDeptKeypad(nextDigit);
     setDeptModalOpen(true);
   };
 
@@ -1205,27 +1216,39 @@ export const AgentSettingsView: React.FC = () => {
     setDeptName(d.name);
     setDeptPhone(d.phoneNumber);
     setDeptDesc(d.description);
+    setDeptKeypad(d.keypadDigit || "");
     setDeptModalOpen(true);
   };
 
   const handleSaveDept = (e: React.FormEvent) => {
     e.preventDefault();
     if (!deptName.trim() || !deptPhone.trim()) return;
+    const cleanDigit = deptKeypad.trim() || undefined;
     if (editingDept) {
       updateAdminDepartment(editingDept.id, {
         name: deptName.trim(),
         phoneNumber: deptPhone.trim(),
         description: deptDesc.trim(),
+        keypadDigit: cleanDigit,
       });
-      showSaved(`Updated transfer line "${deptName}".`);
+      showSaved(
+        `Updated transfer line "${deptName}"${
+          cleanDigit ? ` (Press ${cleanDigit})` : ""
+        }.`
+      );
     } else {
       addAdminDepartment({
         id: `dept_${Date.now()}`,
         name: deptName.trim(),
         phoneNumber: deptPhone.trim(),
         description: deptDesc.trim() || "Transfer when caller requests.",
+        keypadDigit: cleanDigit,
       });
-      showSaved(`Added transfer line "${deptName}".`);
+      showSaved(
+        `Added transfer line "${deptName}"${
+          cleanDigit ? ` (Press ${cleanDigit})` : ""
+        }.`
+      );
     }
     setDeptModalOpen(false);
   };
@@ -1535,11 +1558,14 @@ export const AgentSettingsView: React.FC = () => {
                 className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-start justify-between gap-2"
               >
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-bold text-white">
                       {d.name}
                     </span>
                     <Badge variant="info">{d.phoneNumber}</Badge>
+                    {d.keypadDigit && (
+                      <Badge variant="warning">Press {d.keypadDigit}</Badge>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1">
                     {d.description}
@@ -1864,12 +1890,32 @@ export const AgentSettingsView: React.FC = () => {
             onChange={(e) => setDeptName(e.target.value)}
             required
           />
-          <Input
-            label="Target Phone Number"
-            value={deptPhone}
-            onChange={(e) => setDeptPhone(e.target.value)}
-            required
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Input
+              label="Target Phone Number"
+              value={deptPhone}
+              onChange={(e) => setDeptPhone(e.target.value)}
+              required
+            />
+            <Select
+              label="DTMF Keypad Key (Optional)"
+              value={deptKeypad}
+              onChange={(e) => setDeptKeypad(e.target.value)}
+              options={[
+                { value: "", label: "None (Voice Intent Only)" },
+                { value: "1", label: "Press 1" },
+                { value: "2", label: "Press 2" },
+                { value: "3", label: "Press 3" },
+                { value: "4", label: "Press 4" },
+                { value: "5", label: "Press 5" },
+                { value: "6", label: "Press 6" },
+                { value: "7", label: "Press 7" },
+                { value: "8", label: "Press 8" },
+                { value: "9", label: "Press 9" },
+                { value: "0", label: "Press 0 (Operator)" },
+              ]}
+            />
+          </div>
           <Input
             label="When should AI transfer here?"
             value={deptDesc}
@@ -2130,8 +2176,8 @@ export const AdminPortal: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Customer Portal Header Bar */}
-      <div className="rounded-2xl border border-slate-800/80 bg-[#0B1221]/85 backdrop-blur-md p-4 sm:p-5">
+      {/* Top Customer Portal Header Bar (Pinned while scrolling) */}
+      <div className="sticky top-0 z-20 rounded-2xl border border-slate-800/90 bg-[#0B1221]/95 backdrop-blur-md p-4 sm:p-5 shadow-xl shadow-black/30">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
