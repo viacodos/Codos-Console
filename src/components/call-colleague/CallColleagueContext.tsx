@@ -9,6 +9,7 @@ import {
   DepartmentRoute,
   IndustryType,
   KnowledgeFAQ,
+  LlmProvider,
   OperatingHour,
   PhoneCountry,
   PlanTier,
@@ -39,6 +40,8 @@ export interface OnboardingStoreState {
   departments: DepartmentRoute[];
   knowledgeFaqs: KnowledgeFAQ[];
   voicePersona: VoicePersona;
+  llmProvider: LlmProvider;
+  llmModel: string;
   googleCalendarConnected: boolean;
   calendarEmail: string;
   telephonySetupType: TelephonySetupType;
@@ -69,6 +72,7 @@ export interface OnboardingStoreState {
   addFaq: (faq: KnowledgeFAQ) => void;
   removeFaq: (id: string) => void;
   setVoicePersona: (persona: VoicePersona) => void;
+  setLlmModel: (provider: LlmProvider, model: string) => void;
   setGoogleCalendarConnected: (connected: boolean) => void;
   setCalendarEmail: (email: string) => void;
   setTelephonySetupType: (type: TelephonySetupType) => void;
@@ -99,6 +103,8 @@ export interface AdminStoreState {
   toggleAgentActive: () => void;
   updateUser: (updates: Partial<AdminUser>) => void;
   setAdminVoicePersona: (persona: VoicePersona) => void;
+  setAdminLlmModel: (provider: LlmProvider, model: string) => void;
+  setAdminPlanTier: (tier: PlanTier) => void;
 
   addAdminService: (service: ServiceItem) => void;
   updateAdminService: (id: string, updates: Partial<ServiceItem>) => void;
@@ -148,6 +154,8 @@ const DEFAULT_ADMIN_USER: AdminUser = {
   planTier: "growth",
   timezone: "America/New_York",
   voicePersona: VOICE_PERSONAS[0],
+  llmProvider: "openai",
+  llmModel: "gpt-4o-mini",
   services: initialTemplate.defaultServices,
   departments: initialTemplate.defaultDepartments,
   knowledgeFaqs: initialTemplate.defaultFaqs,
@@ -186,6 +194,8 @@ export const CallColleagueProvider: React.FC<{
   const [voicePersona, setVoicePersona] = useState<VoicePersona>(
     VOICE_PERSONAS[0]
   );
+  const [llmProvider, setLlmProvider] = useState<LlmProvider>("openai");
+  const [llmModel, setLlmModelState] = useState<string>("gpt-4o-mini");
   const [googleCalendarConnected, setGoogleCalendarConnected] =
     useState<boolean>(false);
   const [calendarEmail, setCalendarEmail] = useState<string>("");
@@ -318,6 +328,8 @@ export const CallColleagueProvider: React.FC<{
     departments,
     knowledgeFaqs,
     voicePersona,
+    llmProvider,
+    llmModel,
     googleCalendarConnected,
     calendarEmail,
     telephonySetupType,
@@ -373,6 +385,10 @@ export const CallColleagueProvider: React.FC<{
       setKnowledgeFaqs((prev) => prev.filter((f) => f.id !== id)),
 
     setVoicePersona: (persona) => setVoicePersona(persona),
+    setLlmModel: (provider, model) => {
+      setLlmProvider(provider);
+      setLlmModelState(model);
+    },
     setGoogleCalendarConnected: (connected) =>
       setGoogleCalendarConnected(connected),
     setCalendarEmail: (email) => setCalendarEmail(email),
@@ -400,6 +416,8 @@ export const CallColleagueProvider: React.FC<{
       setDepartments(initialTemplate.defaultDepartments);
       setKnowledgeFaqs(initialTemplate.defaultFaqs);
       setVoicePersona(VOICE_PERSONAS[0]);
+      setLlmProvider("openai");
+      setLlmModelState("gpt-4o-mini");
       setGoogleCalendarConnected(false);
       setCalendarEmail("");
       setTelephonySetupType("new_dedicated_number");
@@ -474,6 +492,22 @@ export const CallColleagueProvider: React.FC<{
       setUser((prev) => (prev ? { ...prev, voicePersona: persona } : null));
       if (user) {
         pushTenantUpdates(user.id, { voicePersona: persona });
+      }
+    },
+
+    setAdminLlmModel: (provider, model) => {
+      setUser((prev) =>
+        prev ? { ...prev, llmProvider: provider, llmModel: model } : null
+      );
+      if (user) {
+        pushTenantUpdates(user.id, { llmProvider: provider, llmModel: model });
+      }
+    },
+
+    setAdminPlanTier: (tier) => {
+      setUser((prev) => (prev ? { ...prev, planTier: tier } : null));
+      if (user) {
+        pushTenantUpdates(user.id, { planTier: tier });
       }
     },
 

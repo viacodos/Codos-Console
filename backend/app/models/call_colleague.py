@@ -33,6 +33,8 @@ class CcTenant(Base):
     plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="growth")
     agent_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     voice_persona: Mapped[dict] = mapped_column(JSON, nullable=False)
+    llm_provider: Mapped[str] = mapped_column(String(32), nullable=False, default="openai")
+    llm_model: Mapped[str] = mapped_column(String(80), nullable=False, default="gpt-4o-mini")
     vapi_assistant_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     vapi_phone_number_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     virtual_phone_number: Mapped[str | None] = mapped_column(String(40), nullable=True)

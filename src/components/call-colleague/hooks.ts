@@ -545,6 +545,8 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
     departments,
     knowledgeFaqs,
     voicePersona,
+    llmProvider,
+    llmModel,
   } = useOnboardingStore();
 
   const [isCallActive, setIsCallActive] = useState(false);
@@ -604,6 +606,8 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
               departments,
               knowledgeFaqs,
               voicePersona,
+              llmProvider,
+              llmModel,
             }),
           });
           if (res.ok) {

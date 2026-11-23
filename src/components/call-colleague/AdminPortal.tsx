@@ -54,8 +54,10 @@ import {
   ServiceItem,
   DepartmentRoute,
   KnowledgeFAQ,
+  PlanTier,
 } from "./types";
 import {
+  LLM_MODELS,
   VOICE_PERSONAS,
   CARRIER_FORWARDING_CODES,
 } from "./industryTemplates";
@@ -77,8 +79,57 @@ export type AdminTabType =
   | "settings"
   | "telephony";
 
+const PLAN_QUOTA_CONFIG: Record<
+  PlanTier,
+  {
+    label: string;
+    monthlyPrice: number;
+    limitMinutes: number;
+    overageRate: number;
+  }
+> = {
+  starter: {
+    label: "Starter Plan",
+    monthlyPrice: 99,
+    limitMinutes: 400,
+    overageRate: 0.22,
+  },
+  growth: {
+    label: "Growth Plan",
+    monthlyPrice: 199,
+    limitMinutes: 1000,
+    overageRate: 0.22,
+  },
+  enterprise: {
+    label: "Pro Enterprise Plan",
+    monthlyPrice: 399,
+    limitMinutes: 2500,
+    overageRate: 0.2,
+  },
+};
+
+function parseCallDurationSeconds(raw: string): number {
+  if (!raw) return 60;
+  const trimmed = raw.trim().toLowerCase();
+  const colonMatch = trimmed.match(/^(\d+):(\d{1,2})$/);
+  if (colonMatch) {
+    return (
+      parseInt(colonMatch[1], 10) * 60 + parseInt(colonMatch[2], 10)
+    );
+  }
+  const minMatch = trimmed.match(/(\d+)\s*m/);
+  const secMatch = trimmed.match(/(\d+)\s*s/);
+  if (minMatch || secMatch) {
+    const mins = minMatch ? parseInt(minMatch[1], 10) : 0;
+    const secs = secMatch ? parseInt(secMatch[1], 10) : 0;
+    return mins * 60 + secs;
+  }
+  const num = parseFloat(trimmed);
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 60) : 60;
+}
+
 export const MetricsOverview: React.FC = () => {
-  const { callLogs, appointments } = useAdminStore();
+  const { user, callLogs, appointments, setAdminPlanTier } = useAdminStore();
 
   const totalCalls = callLogs.length;
   const bookedCalls = callLogs.filter((c) => c.status === "booked").length;
@@ -92,7 +143,33 @@ export const MetricsOverview: React.FC = () => {
     (acc, curr) => acc + curr.price,
     0
   );
-  const minutesSaved = Math.round(totalCalls * 4.2);
+
+  const totalTalkSeconds = callLogs.reduce(
+    (acc, c) => acc + parseCallDurationSeconds(c.duration),
+    0
+  );
+  const exactTalkMinutes = Number((totalTalkSeconds / 60).toFixed(1));
+  const billedVoiceMinutes = callLogs.reduce(
+    (acc, c) =>
+      acc + Math.max(1, Math.ceil(parseCallDurationSeconds(c.duration) / 60)),
+    0
+  );
+
+  const activeTier: PlanTier = user?.planTier || "growth";
+  const planCfg = PLAN_QUOTA_CONFIG[activeTier] || PLAN_QUOTA_CONFIG.growth;
+  const remainingMinutes = Math.max(
+    0,
+    planCfg.limitMinutes - billedVoiceMinutes
+  );
+  const overageMinutes = Math.max(
+    0,
+    billedVoiceMinutes - planCfg.limitMinutes
+  );
+  const overageCost = overageMinutes * planCfg.overageRate;
+  const usagePct = Math.min(
+    100,
+    Math.round((billedVoiceMinutes / planCfg.limitMinutes) * 1000) / 10
+  );
 
   const stats = [
     {
@@ -113,8 +190,8 @@ export const MetricsOverview: React.FC = () => {
     },
     {
       label: "Staff Hours Saved",
-      value: `${(minutesSaved / 60).toFixed(1)} hrs`,
-      subtext: `${minutesSaved} mins of phone time handled`,
+      value: `${(billedVoiceMinutes / 60).toFixed(1)} hrs`,
+      subtext: `${billedVoiceMinutes} billed mins (${exactTalkMinutes}m talk time)`,
       icon: Clock,
       color: "text-[#2DD4BF] bg-[#14B8A6]/15 border-[#14B8A6]/30",
       trend: "Zero hold time",
@@ -130,27 +207,132 @@ export const MetricsOverview: React.FC = () => {
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-      {stats.map((stat) => {
-        const Icon = stat.icon;
-        return (
-          <Card key={stat.label} className="p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div className={`p-2.5 rounded-xl border ${stat.color}`}>
-                <Icon className="w-5 h-5" />
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {stats.map((stat) => {
+          const Icon = stat.icon;
+          return (
+            <Card key={stat.label} className="p-5">
+              <div className="flex items-center justify-between mb-3">
+                <div className={`p-2.5 rounded-xl border ${stat.color}`}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#14B8A6] bg-[#14B8A6]/15 px-2 py-0.5 rounded-full">
+                  <TrendingUp className="w-3 h-3" /> {stat.trend}
+                </span>
               </div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#14B8A6] bg-[#14B8A6]/15 px-2 py-0.5 rounded-full">
-                <TrendingUp className="w-3 h-3" /> {stat.trend}
-              </span>
+              <p className="text-2xl font-extrabold text-white">{stat.value}</p>
+              <p className="text-xs font-semibold text-slate-300 mt-0.5">
+                {stat.label}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">{stat.subtext}</p>
+            </Card>
+          );
+        })}
+      </div>
+
+      <Card className="p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#14B8A6]" /> Monthly Voice
+                Minute Usage & Plan Quota
+              </h3>
+              <Badge
+                variant={
+                  overageMinutes > 0
+                    ? "danger"
+                    : usagePct >= 80
+                    ? "warning"
+                    : "success"
+                }
+              >
+                {planCfg.label} (${planCfg.monthlyPrice}/mo)
+              </Badge>
             </div>
-            <p className="text-2xl font-extrabold text-white">{stat.value}</p>
-            <p className="text-xs font-semibold text-slate-300 mt-0.5">
-              {stat.label}
+            <p className="text-xs text-slate-400 mt-1">
+              {overageMinutes > 0 ? (
+                <>
+                  Quota exceeded by{" "}
+                  <strong className="text-rose-400">
+                    {overageMinutes.toLocaleString()} mins
+                  </strong>{" "}
+                  • Est. overage:{" "}
+                  <strong className="text-rose-300">
+                    ${overageCost.toFixed(2)}
+                  </strong>{" "}
+                  (${planCfg.overageRate.toFixed(2)}/min)
+                </>
+              ) : (
+                <>
+                  <strong className="text-white">
+                    {remainingMinutes.toLocaleString()} voice minutes remaining
+                  </strong>{" "}
+                  this billing cycle • Overage rate: $
+                  {planCfg.overageRate.toFixed(2)}/min (no forced auto-upgrade)
+                </>
+              )}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">{stat.subtext}</p>
-          </Card>
-        );
-      })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "starter", label: "Starter (400m)" },
+                { id: "growth", label: "Growth (1,000m)" },
+                { id: "enterprise", label: "Pro (2,500m)" },
+              ] as const
+            ).map((t) => {
+              const isCurrent = activeTier === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setAdminPlanTier(t.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer",
+                    isCurrent
+                      ? "bg-[#14B8A6]/20 border-[#14B8A6] text-[#14B8A6]"
+                      : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
+                  )}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="w-full h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+          <div
+            className={cn(
+              "h-full rounded-full transition-all duration-500",
+              overageMinutes > 0
+                ? "bg-rose-500"
+                : usagePct >= 80
+                ? "bg-amber-400"
+                : "bg-gradient-to-r from-[#14B8A6] to-[#2DD4BF]"
+            )}
+            style={{ width: `${Math.max(usagePct, totalCalls > 0 ? 2 : 0)}%` }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs">
+          <span className="text-slate-300 font-semibold">
+            {billedVoiceMinutes.toLocaleString()} /{" "}
+            {planCfg.limitMinutes.toLocaleString()} Voice Mins Used (
+            {usagePct}%)
+          </span>
+          <span className="text-slate-400">
+            Actual talk time: {exactTalkMinutes} mins across {totalCalls} call
+            {totalCalls === 1 ? "" : "s"} • Est. cycle total:{" "}
+            <strong className="text-white">
+              ${(planCfg.monthlyPrice + overageCost).toFixed(2)}
+            </strong>
+          </span>
+        </div>
+      </Card>
     </div>
   );
 };
@@ -869,6 +1051,7 @@ export const AgentSettingsView: React.FC = () => {
     user,
     vapiSyncStatus,
     setAdminVoicePersona,
+    setAdminLlmModel,
     addAdminService,
     updateAdminService,
     removeAdminService,
@@ -1207,6 +1390,71 @@ export const AgentSettingsView: React.FC = () => {
                   )}
                 </button>
               </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#14B8A6]" /> Active AI Brain
+              (LLM Model)
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Switch the reasoning model powering your live Vapi voice
+              assistant.
+            </p>
+          </div>
+          <Badge variant="info">
+            {(user.llmProvider || "openai").toUpperCase()} •{" "}
+            {user.llmModel || "gpt-4o-mini"}
+          </Badge>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {LLM_MODELS.map((opt) => {
+            const activeProvider = user.llmProvider || "openai";
+            const activeModel = user.llmModel || "gpt-4o-mini";
+            const isSelected =
+              activeProvider === opt.provider && activeModel === opt.model;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setAdminLlmModel(opt.provider, opt.model);
+                  showSaved(
+                    `Switched active AI model to ${opt.name} (${opt.model}).`
+                  );
+                }}
+                className={cn(
+                  "p-3.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-2",
+                  isSelected
+                    ? "bg-[#14B8A6]/20 border-[#14B8A6]"
+                    : "bg-slate-950/60 border-slate-800 hover:border-slate-700"
+                )}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-bold text-white text-sm">
+                      {opt.name}
+                    </span>
+                    {isSelected ? (
+                      <CheckCircle2 className="w-4 h-4 text-[#14B8A6] shrink-0" />
+                    ) : (
+                      <Badge variant="default">{opt.latency}</Badge>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-[#14B8A6] block">
+                    {opt.badge} • {opt.tierHint}
+                  </span>
+                  <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                    {opt.description}
+                  </p>
+                </div>
+              </button>
             );
           })}
         </div>

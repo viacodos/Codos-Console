@@ -52,6 +52,7 @@ import {
 } from "./CallColleagueContext";
 import {
   INDUSTRY_TEMPLATES,
+  LLM_MODELS,
   VOICE_PERSONAS,
   CARRIER_FORWARDING_CODES,
 } from "./industryTemplates";
@@ -935,12 +936,20 @@ export const Step5VoiceAndTest: React.FC = () => {
   const {
     voicePersona,
     setVoicePersona,
+    llmProvider,
+    llmModel,
+    setLlmModel,
     businessName,
     services,
     knowledgeFaqs,
     nextStep,
     prevStep,
   } = useOnboardingStore();
+
+  const selectedModelOption =
+    LLM_MODELS.find(
+      (m) => m.provider === llmProvider && m.model === llmModel
+    ) || LLM_MODELS[0];
 
   const {
     isCallActive,
@@ -985,12 +994,63 @@ export const Step5VoiceAndTest: React.FC = () => {
             Step 5 of 6
           </Badge>
           <h2 className="text-2xl font-bold text-white">
-            Choose Voice Persona & Live Audio Sandbox
+            Choose AI Brain, Voice Persona & Live Audio Sandbox
           </h2>
           <p className="text-slate-400 text-sm mt-1">
-            Select a neural voice and test your AI receptionist in real time
-            using your computer microphone & speakers.
+            Select your LLM reasoning engine, pick a neural voice, and test your
+            AI receptionist live through your microphone.
           </p>
+        </div>
+
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2.5">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#14B8A6]" /> Select AI
+              Brain (LLM Model)
+            </label>
+            <Badge variant="info">
+              Active: {selectedModelOption.name} ({selectedModelOption.latency})
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {LLM_MODELS.map((opt) => {
+              const isSelected =
+                llmProvider === opt.provider && llmModel === opt.model;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLlmModel(opt.provider, opt.model)}
+                  className={cn(
+                    "p-3.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between",
+                    isSelected
+                      ? "bg-[#14B8A6]/15 border-[#14B8A6] shadow-lg shadow-[#14B8A6]/10"
+                      : "bg-slate-950/60 border-slate-800 hover:border-slate-700"
+                  )}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="font-bold text-white text-sm">
+                        {opt.name}
+                      </span>
+                      <Badge variant={isSelected ? "success" : "default"}>
+                        {opt.latency}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-[#14B8A6] font-medium mb-1">
+                      <span>{opt.badge}</span>
+                      <span className="text-slate-500">•</span>
+                      <span className="text-slate-400">{opt.tierHint}</span>
+                    </div>
+                    <p className="text-xs text-slate-400 leading-snug">
+                      {opt.description}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1177,10 +1237,25 @@ interface CheckoutModalProps {
   onSuccess: () => void;
 }
 
-const PLAN_PRICES: Record<PlanTier, { name: string; price: number }> = {
-  starter: { name: "Starter Receptionist", price: 99 },
-  growth: { name: "Growth Autonomous", price: 199 },
-  enterprise: { name: "Pro Multi-Line", price: 399 },
+const PLAN_PRICES: Record<
+  PlanTier,
+  { name: string; price: number; minutes: string }
+> = {
+  starter: {
+    name: "Starter Receptionist",
+    price: 99,
+    minutes: "400 Voice Mins/mo",
+  },
+  growth: {
+    name: "Growth Autonomous",
+    price: 199,
+    minutes: "1,000 Voice Mins/mo",
+  },
+  enterprise: {
+    name: "Pro Multi-Line",
+    price: 399,
+    minutes: "2,500 Voice Mins/mo",
+  },
 };
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -1222,7 +1297,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {selectedPlan.name} Plan
             </h4>
             <p className="text-xs text-slate-400">
-              Dedicated AI Number + Unlimited Concurrent Calls
+              {selectedPlan.minutes} • Dedicated AI Number + Calendar Sync
             </p>
           </div>
           <div className="text-right">
@@ -1290,26 +1365,30 @@ const PLANS: {
   name: string;
   price: string;
   minutes: string;
+  perks: string;
   badge?: string;
 }[] = [
   {
     id: "starter",
     name: "Starter",
     price: "$99/mo",
-    minutes: "250 Voice Mins",
+    minutes: "400 Voice Mins (~160 Calls)",
+    perks: "Google Calendar Booking • Warm Transfers • $0.22/min overage",
   },
   {
     id: "growth",
     name: "Growth",
     price: "$199/mo",
-    minutes: "750 Voice Mins",
+    minutes: "1,000 Voice Mins (~400 Calls)",
+    perks: "Multi-Dept Routing • SMS Reminders • $0.22/min overage",
     badge: "Most Popular",
   },
   {
     id: "enterprise",
     name: "Pro Enterprise",
     price: "$399/mo",
-    minutes: "2,500 Voice Mins",
+    minutes: "2,500 Voice Mins (~1,000 Calls)",
+    perks: "BYO SIP/PBX Trunk • Voice API Keys • $0.20/min overage",
   },
 ];
 
@@ -1439,6 +1518,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
         departments: state.departments,
         knowledgeFaqs: state.knowledgeFaqs,
         voicePersona: state.voicePersona,
+        llmProvider: state.llmProvider,
+        llmModel: state.llmModel,
         googleCalendarConnected: state.googleCalendarConnected,
         calendarEmail: state.calendarEmail,
         telephonySetupType: state.telephonySetupType,
@@ -1475,6 +1556,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
         timezone: state.timezone,
         planTier: state.planTier,
         voicePersona: state.voicePersona,
+        llmProvider: state.llmProvider,
+        llmModel: state.llmModel,
         services: state.services,
         departments: state.departments,
         knowledgeFaqs: state.knowledgeFaqs,
@@ -2066,7 +2149,12 @@ export const Step6CalendarAndPhone: React.FC = () => {
                   <p className="text-xl font-extrabold text-white mt-0.5">
                     {plan.price}
                   </p>
-                  <p className="text-xs text-[#14B8A6] mt-1">{plan.minutes}</p>
+                  <p className="text-xs font-semibold text-[#14B8A6] mt-1">
+                    {plan.minutes}
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-snug">
+                    {plan.perks}
+                  </p>
                 </button>
               );
             })}
@@ -2084,8 +2172,10 @@ export const Step6CalendarAndPhone: React.FC = () => {
               <strong className="text-white">{state.businessName}</strong>
             </div>
             <div>
-              <span className="block text-[10px] uppercase">Voice Persona</span>
-              <strong className="text-white">{state.voicePersona.name}</strong>
+              <span className="block text-[10px] uppercase">Voice & Brain</span>
+              <strong className="text-white">
+                {state.voicePersona.name} • {state.llmModel}
+              </strong>
             </div>
             <div>
               <span className="block text-[10px] uppercase">Knowledge</span>

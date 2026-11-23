@@ -76,6 +76,26 @@ def map_persona_to_vapi_voice(persona_id: str) -> dict[str, str]:
     return voice_map.get(persona_id, {"provider": "openai", "voiceId": "nova"})
 
 
+SUPPORTED_VAPI_LLM_MODELS: set[tuple[str, str]] = {
+    ("openai", "gpt-4o-mini"),
+    ("openai", "gpt-4o"),
+    ("anthropic", "claude-3-5-haiku-20241022"),
+    ("anthropic", "claude-3-5-sonnet-20241022"),
+    ("google", "gemini-1.5-flash"),
+    ("google", "gemini-1.5-pro"),
+    ("groq", "llama-3.3-70b-versatile"),
+    ("groq", "llama-3.1-8b-instant"),
+}
+
+
+def resolve_vapi_llm_model(payload: dict[str, Any]) -> tuple[str, str]:
+    provider = str(payload.get("llmProvider") or "openai").strip().lower()
+    model = str(payload.get("llmModel") or "gpt-4o-mini").strip()
+    if (provider, model) in SUPPORTED_VAPI_LLM_MODELS:
+        return provider, model
+    return "openai", "gpt-4o-mini"
+
+
 def compile_system_prompt(payload: dict[str, Any]) -> str:
     persona = payload.get("voicePersona") or {}
     persona_name = persona.get("name", "Sophia")
@@ -239,6 +259,8 @@ def build_vapi_assistant_dto(
         }
     )
 
+    llm_provider, llm_model = resolve_vapi_llm_model(payload)
+
     dto: dict[str, Any] = {
         "name": f"{business_name} ({persona_name})"[:40],
         "firstMessage": f"Hi! Thank you for calling {business_name}. This is {persona_name}, your AI receptionist. How can I help you today?",
@@ -248,8 +270,8 @@ def build_vapi_assistant_dto(
             "language": "en",
         },
         "model": {
-            "provider": "openai",
-            "model": "gpt-4o-mini",
+            "provider": llm_provider,
+            "model": llm_model,
             "temperature": 0.3,
             "messages": [
                 {"role": "system", "content": compile_system_prompt(payload)}
@@ -261,6 +283,8 @@ def build_vapi_assistant_dto(
             "industry": payload.get("industry"),
             "timezone": timezone,
             "planTier": payload.get("planTier"),
+            "llmProvider": llm_provider,
+            "llmModel": llm_model,
             "googleCalendarConnected": payload.get("googleCalendarConnected", False),
             "calendarEmail": payload.get("calendarEmail", ""),
         },

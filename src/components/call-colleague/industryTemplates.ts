@@ -3,10 +3,80 @@ import {
   DepartmentRoute,
   IndustryType,
   KnowledgeFAQ,
+  LlmModelOption,
   OperatingHour,
   ServiceItem,
   VoicePersona,
 } from "./types";
+
+export const LLM_MODELS: LlmModelOption[] = [
+  {
+    id: "openai-gpt-4o-mini",
+    provider: "openai",
+    model: "gpt-4o-mini",
+    name: "OpenAI GPT-4o Mini",
+    badge: "Default • Fast",
+    latency: "~320ms",
+    tierHint: "All Plans ($99+)",
+    description:
+      "Fast, reliable booking & FAQ reasoning at the lowest per-minute cost.",
+  },
+  {
+    id: "openai-gpt-4o",
+    provider: "openai",
+    model: "gpt-4o",
+    name: "OpenAI GPT-4o",
+    badge: "Advanced Reasoning",
+    latency: "~480ms",
+    tierHint: "Growth & Pro ($199+)",
+    description:
+      "Flagship OpenAI model for complex multi-service quotes and nuanced intake.",
+  },
+  {
+    id: "anthropic-claude-3-5-haiku",
+    provider: "anthropic",
+    model: "claude-3-5-haiku-20241022",
+    name: "Claude 3.5 Haiku",
+    badge: "Natural Tone",
+    latency: "~360ms",
+    tierHint: "All Plans ($99+)",
+    description:
+      "Warm, human-like conversational style ideal for hospitality and clinics.",
+  },
+  {
+    id: "anthropic-claude-3-5-sonnet",
+    provider: "anthropic",
+    model: "claude-3-5-sonnet-20241022",
+    name: "Claude 3.5 Sonnet",
+    badge: "Complex Policies",
+    latency: "~540ms",
+    tierHint: "Growth & Pro ($199+)",
+    description:
+      "Top-tier instruction adherence for legal intake and strict policy rules.",
+  },
+  {
+    id: "google-gemini-1-5-flash",
+    provider: "google",
+    model: "gemini-1.5-flash",
+    name: "Google Gemini 1.5 Flash",
+    badge: "High Speed",
+    latency: "~310ms",
+    tierHint: "All Plans ($99+)",
+    description:
+      "Low-latency Google multimodal model with large context window for long FAQs.",
+  },
+  {
+    id: "groq-llama-3-3-70b",
+    provider: "groq",
+    model: "llama-3.3-70b-versatile",
+    name: "Groq Llama 3.3 70B",
+    badge: "Ultra-Low Latency",
+    latency: "~220ms",
+    tierHint: "All Plans ($99+)",
+    description:
+      "Instant turn-taking on Groq LPU hardware for zero-lag phone conversations.",
+  },
+];
 
 export const DEFAULT_OPERATING_HOURS: OperatingHour[] = [
   { day: "Monday", openTime: "09:00", closeTime: "18:00", isClosed: false },

@@ -67,6 +67,19 @@ export interface VoicePersona {
   previewText: string;
 }
 
+export type LlmProvider = "openai" | "anthropic" | "google" | "groq";
+
+export interface LlmModelOption {
+  id: string;
+  provider: LlmProvider;
+  model: string;
+  name: string;
+  badge: string;
+  latency: string;
+  tierHint: string;
+  description: string;
+}
+
 export interface SipTrunkConfig {
   sipUri: string;
   authUsername: string;
@@ -91,6 +104,8 @@ export interface AgentProvisionPayload {
   departments: DepartmentRoute[];
   knowledgeFaqs: KnowledgeFAQ[];
   voicePersona: VoicePersona;
+  llmProvider?: LlmProvider;
+  llmModel?: string;
   googleCalendarConnected: boolean;
   calendarEmail: string;
   telephonySetupType: TelephonySetupType;
@@ -150,6 +165,8 @@ export interface AdminUser {
   planTier: PlanTier;
   timezone: string;
   voicePersona: VoicePersona;
+  llmProvider?: LlmProvider;
+  llmModel?: string;
   services: ServiceItem[];
   departments: DepartmentRoute[];
   knowledgeFaqs: KnowledgeFAQ[];

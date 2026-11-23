@@ -58,6 +58,8 @@ def _serialize_tenant(t: CcTenant) -> dict[str, Any]:
         "planTier": t.plan_tier,
         "timezone": t.timezone,
         "voicePersona": t.voice_persona,
+        "llmProvider": getattr(t, "llm_provider", None) or "openai",
+        "llmModel": getattr(t, "llm_model", None) or "gpt-4o-mini",
         "vapiAssistantId": t.vapi_assistant_id or t.id,
         "vapiPhoneNumberId": t.vapi_phone_number_id,
         "twilioPhoneSid": t.twilio_phone_sid,
@@ -282,6 +284,8 @@ async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
         plan_tier=payload.get("planTier", "growth"),
         agent_active=True,
         voice_persona=payload.get("voicePersona") or {},
+        llm_provider=(payload.get("llmProvider") or "openai").strip().lower(),
+        llm_model=(payload.get("llmModel") or "gpt-4o-mini").strip(),
         vapi_assistant_id=agent_id,
         vapi_phone_number_id=vapi_phone_id,
         virtual_phone_number=assigned_number,
@@ -384,6 +388,10 @@ async def update_agent(
         tenant.agent_active = bool(updates["agentActive"])
     if "voicePersona" in updates:
         tenant.voice_persona = updates["voicePersona"]
+    if "llmProvider" in updates and updates["llmProvider"]:
+        tenant.llm_provider = str(updates["llmProvider"]).strip().lower()
+    if "llmModel" in updates and updates["llmModel"]:
+        tenant.llm_model = str(updates["llmModel"]).strip()
     if "virtualPhoneNumber" in updates:
         tenant.virtual_phone_number = updates["virtualPhoneNumber"]
 
