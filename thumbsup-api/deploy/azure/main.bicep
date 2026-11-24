@@ -75,6 +75,10 @@ param googleServiceAccountJson string = ''
 @description('Second run only, after the app is live: send email delivery reports (bounces) to the app')
 param enableEmailEvents bool = false
 
+@description('demo = plans and demo payments (no money taken) | off = checkout disabled until a real payment gateway is added')
+@allowed(['demo', 'off'])
+param billingMode string = 'demo'
+
 @description('Object id of the person running the deployment (can read the secrets again on the next run)')
 param deployerObjectId string = ''
 
@@ -330,6 +334,7 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
 var plainEnv = [
   { name: 'ENVIRONMENT', value: 'production' }
   { name: 'COOKIE_SECURE', value: 'true' }
+  { name: 'BILLING_MODE', value: billingMode }
   { name: 'PUBLIC_BASE_URL', value: publicBaseUrl }
   { name: 'ASSETS_BASE_URL', value: assetsBaseUrl }
   { name: 'DASHBOARD_ORIGINS', value: dashboardOrigins }

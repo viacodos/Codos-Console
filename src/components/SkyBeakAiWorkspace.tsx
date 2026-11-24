@@ -1,35 +1,44 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+// Sky Beak AI section of Codos Console.
+//
+// One simple path:
+//   Sky Beak  →  pick a type (General / Industry)  →  pick a model (what it does)  →  name it
+//            →  1. add knowledge (documents / database, optional)  →  2. generate + copy API key  →  3. chat or use the API
+// "My models" live on the Sky Beak home page; "Usage" shows requests and tokens.
+// Every screen has ONE parent: "Back" and the breadcrumb always go one level up.
+// Same backend calls as before (src/lib/skybeakApi.ts) — only the screens changed.
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
-  BrainCircuit,
-  MessageSquare,
-  UploadCloud,
-  Building2,
-  Sparkles,
-  Check,
-  Copy,
-  Send,
-  FileText,
-  Trash2,
-  Zap,
-  Cpu,
-  Database,
-  Code2,
-  Stethoscope,
-  ShoppingBag,
-  Briefcase,
-  Bot,
-  User,
-  KeyRound,
-  BarChart3,
-  Download,
-  RefreshCw,
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Bot,
+  Briefcase,
+  Building2,
+  Check,
   CheckCircle2,
-  Layers,
+  ChevronRight,
+  Code2,
+  Copy,
+  Database,
+  Download,
+  FileText,
+  KeyRound,
+  Loader2,
+  MessageSquare,
   PlusCircle,
+  Send,
+  ShoppingBag,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+  UploadCloud,
+  User,
+  Zap,
 } from "lucide-react";
 import {
   skybeakApi,
@@ -40,16 +49,13 @@ import {
   ProcessingJobItem,
 } from "@/lib/skybeakApi";
 
-export type SkyBeakSubView =
-  | "models"
-  | "industry"
-  | "training"
-  | "chatbot"
-  | "dashboard";
+/** Kept for the console dashboard: which screen to open first. */
+export type SkyBeakSubView = "models" | "industry" | "training" | "chatbot" | "dashboard";
 
 interface SkyBeakAiWorkspaceProps {
   initialSubView?: SkyBeakSubView;
   isLightTheme?: boolean;
+  /** No longer used: Sky Beak never jumps to another product's page. */
   onOpenApiCatalog?: () => void;
 }
 
@@ -59,8 +65,9 @@ interface ChatMessage {
   content: string;
   sources?: string[];
   latencyMs?: number;
-  tokens?: number;
 }
+
+type Category = "general" | "industry";
 
 const INDUSTRY_ICONS: Record<string, React.ElementType> = {
   "SME & Daily Business": Briefcase,
@@ -68,1153 +75,1378 @@ const INDUSTRY_ICONS: Record<string, React.ElementType> = {
   Healthcare: Stethoscope,
 };
 
-export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({
-  initialSubView = "models",
-  isLightTheme = false,
-}) => {
-  const [subView, setSubView] = useState<SkyBeakSubView>(initialSubView);
-  const [backendOnline, setBackendOnline] = useState<boolean>(true);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+const CATEGORY_INFO: Record<Category, { title: string; tagline: string; about: string; icon: React.ElementType }> = {
+  general: {
+    title: "General AI",
+    tagline: "Ready to use for any topic",
+    about: "An all-round assistant. Use it as it is, or give it your own documents and database so it answers about your business.",
+    icon: Sparkles,
+  },
+  industry: {
+    title: "Industry AI",
+    tagline: "Already trained for one kind of business",
+    about: "Models tuned for small business, retail and manufacturing, or healthcare. Add your own data so it knows your company.",
+    icon: Building2,
+  },
+};
 
-  // Catalog & User Models
-  const [generalModels, setGeneralModels] = useState<CatalogModel[]>([]);
-  const [industryModels, setIndustryModels] = useState<CatalogModel[]>([]);
-  const [selectedIndustry, setSelectedIndustry] = useState<CatalogModel | null>(null);
-  const [userModels, setUserModels] = useState<ConfiguredModelItem[]>([]);
-  const [activeModel, setActiveModel] = useState<ConfiguredModelItem | null>(null);
+const STATUS: Record<ConfiguredModelItem["status"], { label: string; cls: string }> = {
+  DRAFT: { label: "Not generated yet", cls: "text-amber-500 border-amber-500/40" },
+  PROCESSING: { label: "Generating…", cls: "text-[#14B8A6] border-[#14B8A6]/60" },
+  READY: { label: "Ready", cls: "text-emerald-500 border-emerald-500/40" },
+  FAILED: { label: "Failed", cls: "text-red-500 border-red-500/40" },
+};
 
-  // Knowledge Sources (Non-mutually exclusive: Documents + Database)
-  const [knowledgeMode, setKnowledgeMode] = useState<"documents" | "database" | "both">("both");
-  const [sources, setSources] = useState<KnowledgeSourceItem[]>([]);
-  const [newModelName, setNewModelName] = useState<string>("skybeak-workspace-assistant");
-  const [customSystemPrompt, setCustomSystemPrompt] = useState<string>("");
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
-  const [isUploading, setIsUploading] = useState<boolean>(false);
+// ====================================================================== navigation
+type Screen =
+  | { name: "home" }
+  | { name: "category"; cat: Category }
+  | { name: "base"; baseId: string }
+  | { name: "build"; modelId: string }
+  | { name: "model"; modelId: string; tab?: "chat" | "api" }
+  | { name: "usage" };
 
-  // Database Connection Form
-  const [dbType, setDbType] = useState<"postgresql" | "mysql" | "mssql">("postgresql");
-  const [dbLabel, setDbLabel] = useState<string>("Production ERP Database");
-  const [dbUri, setDbUri] = useState<string>("");
-  const [availableTables, setAvailableTables] = useState<string[]>([]);
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
-  const [isTestingDb, setIsTestingDb] = useState<boolean>(false);
-  const [dbTestSuccess, setDbTestSuccess] = useState<boolean>(false);
+const HOME: Screen = { name: "home" };
 
-  // 9-Stage Model Generation State
-  const [activeJob, setActiveJob] = useState<ProcessingJobItem | null>(null);
-  const [revealedApiKey, setRevealedApiKey] = useState<string | null>(null);
-  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
-  const [newKeyName, setNewKeyName] = useState<string>("External App Integration");
-  const [copiedKey, setCopiedKey] = useState<boolean>(false);
+function initialScreen(v: SkyBeakSubView): Screen {
+  if (v === "industry") return { name: "category", cat: "industry" };
+  if (v === "dashboard") return { name: "usage" };
+  return HOME;
+}
 
-  // Chatbot State
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [chatInput, setChatInput] = useState<string>("");
-  const [useRagContext, setUseRagContext] = useState<boolean>(true);
-  const [isBotTyping, setIsBotTyping] = useState<boolean>(false);
+const cx = (...p: (string | false | null | undefined)[]) => p.filter(Boolean).join(" ");
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString() : "Never");
 
-  // Analytics & Custom Request State
-  const [analytics, setAnalytics] = useState({
-    total_requests: 0,
-    total_tokens: 0,
-    avg_latency_ms: 0,
-    web_chat_requests: 0,
-    external_api_requests: 0,
-  });
-  const [reqTitle, setReqTitle] = useState<string>("");
-  const [reqDetails, setReqDetails] = useState<string>("");
-  const [reqSubmitted, setReqSubmitted] = useState<boolean>(false);
+// ---------------------------------------------------------------- small UI pieces (Sky Beak only)
+function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={cx("rounded-2xl glass-panel border border-[#F1F5F9]/12", className)}>{children}</div>;
+}
 
-  const loadWorkspaceData = useCallback(async () => {
-    try {
-      const [catalog, models, stats] = await Promise.all([
-        skybeakApi.getCatalog(),
-        skybeakApi.listModels(),
-        skybeakApi.getAnalytics(),
-      ]);
-      setGeneralModels(catalog.general_models);
-      setIndustryModels(catalog.industry_models);
-      if (catalog.industry_models.length > 0 && !selectedIndustry) {
-        setSelectedIndustry(catalog.industry_models[0]);
-      }
-      setUserModels(models);
-      setAnalytics(stats);
-      setBackendOnline(true);
-      setErrorBanner(null);
+function Btn({
+  variant = "primary",
+  size = "md",
+  className = "",
+  loading,
+  children,
+  disabled,
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md"; loading?: boolean }) {
+  const v = {
+    primary: "codos-cta-btn bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] shadow-lg",
+    secondary: "border border-[#F1F5F9]/15 text-[#F1F5F9] hover:border-[#14B8A6]/60 hover:text-[#14B8A6]",
+    ghost: "text-[#F1F5F9]/75 hover:bg-[#14B8A6]/10 hover:text-[#14B8A6]",
+    danger: "border border-red-500/40 text-red-500 hover:bg-red-500/10",
+  }[variant];
+  return (
+    <button
+      className={cx(
+        "inline-flex items-center justify-center gap-1.5 rounded-xl font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        size === "sm" ? "px-3 py-1.5 text-xs" : "px-4 py-2.5 text-sm",
+        v,
+        className
+      )}
+      disabled={disabled || loading}
+      {...rest}
+    >
+      {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+      {children}
+    </button>
+  );
+}
 
-      if (models.length > 0 && !activeModel) {
-        setActiveModel(models[0]);
-      }
-    } catch {
-      setBackendOnline(false);
-    }
-  }, [activeModel, selectedIndustry]);
+function CopyBtn({ value, label = "Copy" }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Btn
+      variant="secondary"
+      size="sm"
+      onClick={() => {
+        navigator.clipboard.writeText(value);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      }}
+    >
+      {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+      {copied ? "Copied!" : label}
+    </Btn>
+  );
+}
 
-  const loadModelDetails = useCallback(async (modelId: string) => {
-    try {
-      const details = await skybeakApi.getModelDetails(modelId);
-      setActiveModel(details.model);
-      setSources(details.knowledge_sources);
-      setApiKeys(details.api_keys);
-      setActiveJob(details.latest_job);
+function StatusBadge({ status }: { status: ConfiguredModelItem["status"] }) {
+  const s = STATUS[status] || STATUS.DRAFT;
+  return <span className={cx("inline-flex items-center px-2 py-0.5 rounded-full border text-[11px] font-bold", s.cls)}>{s.label}</span>;
+}
 
-      const hist = await skybeakApi.getChatHistory(modelId);
-      setMessages(
-        hist.map((h: { id: string; role: "user" | "assistant"; content: string; sources_used?: string[]; latency_ms?: number; tokens_used?: number }) => ({
-          id: h.id,
-          role: h.role,
-          content: h.content,
-          sources: h.sources_used || [],
-          latencyMs: h.latency_ms,
-          tokens: h.tokens_used,
-        }))
-      );
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Failed to load model details");
-    }
-  }, []);
+function Loading() {
+  return (
+    <div className="flex items-center justify-center gap-2 py-16 text-sm text-[#F1F5F9]/65">
+      <Loader2 className="w-5 h-5 animate-spin text-[#14B8A6]" /> Loading…
+    </div>
+  );
+}
+
+const inputCls =
+  "w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-sm text-[#F1F5F9] outline-none focus:border-[#14B8A6] placeholder:text-[#94A3B8]";
+
+function StepBar({ step }: { step: 1 | 2 | 3 }) {
+  const steps = ["Add knowledge", "Generate & get API key", "Chat or use the API"];
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      {steps.map((label, i) => {
+        const n = i + 1;
+        return (
+          <React.Fragment key={label}>
+            {i > 0 && <span className="w-6 h-px bg-[#F1F5F9]/15" />}
+            <span
+              className={cx(
+                "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border",
+                n === step
+                  ? "border-[#14B8A6] bg-[#14B8A6]/15 text-[#14B8A6]"
+                  : n < step
+                    ? "border-emerald-500/40 text-emerald-500"
+                    : "border-[#F1F5F9]/12 text-[#F1F5F9]/60"
+              )}
+            >
+              {n < step ? <Check className="w-3 h-3" /> : <span>{n}</span>}
+              <span>{label}</span>
+            </span>
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
+// ====================================================================== root
+export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialSubView = "models" }) => {
+  const [screen, setScreen] = useState<Screen>(() => initialScreen(initialSubView));
+  const [online, setOnline] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [general, setGeneral] = useState<CatalogModel[]>([]);
+  const [industry, setIndustry] = useState<CatalogModel[]>([]);
+  const [models, setModels] = useState<ConfiguredModelItem[]>([]);
+  const topRef = useRef<HTMLDivElement>(null);
+
+  const [version, setVersion] = useState(0);
+  // Reload the catalog and "My models" (after creating or generating a model)
+  const loadAll = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
-    loadWorkspaceData();
-  }, [loadWorkspaceData]);
+    let alive = true;
+    Promise.all([skybeakApi.getCatalog(), skybeakApi.listModels()])
+      .then(([catalog, list]) => {
+        if (!alive) return;
+        setGeneral(catalog.general_models);
+        setIndustry(catalog.industry_models);
+        setModels(list);
+        setOnline(true);
+      })
+      .catch(() => alive && setOnline(false))
+      .finally(() => alive && setLoaded(true));
+    return () => {
+      alive = false;
+    };
+  }, [version]);
 
-  useEffect(() => {
-    if (activeModel?.id) {
-      loadModelDetails(activeModel.id);
-    }
-  }, [activeModel?.id, loadModelDetails]);
-
-  // Poll 9-stage processing job while RUNNING or QUEUED
-  useEffect(() => {
-    if (!activeJob || (activeJob.status !== "QUEUED" && activeJob.status !== "RUNNING")) {
-      return;
-    }
-    const timer = setInterval(async () => {
-      try {
-        const updated = await skybeakApi.getJobStatus(activeJob.id);
-        setActiveJob(updated);
-        if (updated.status === "COMPLETED" || updated.status === "FAILED") {
-          clearInterval(timer);
-          if (activeModel?.id) {
-            await loadModelDetails(activeModel.id);
-            await loadWorkspaceData();
-          }
-        }
-      } catch {
-        clearInterval(timer);
-      }
-    }, 1200);
-    return () => clearInterval(timer);
-  }, [activeJob, activeModel?.id, loadModelDetails, loadWorkspaceData]);
-
-  // Select General or Industry Base Model -> Provision ConfiguredModel -> Go to Knowledge Setup
-  const handleSelectBaseModel = async (base: CatalogModel, goDirectToChat = false) => {
-    try {
-      setErrorBanner(null);
-      const instanceName =
-        newModelName.trim() || `${base.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-      const created = await skybeakApi.createModel({
-        name: instanceName,
-        base_model_id: base.id,
-        system_prompt: customSystemPrompt.trim() || base.default_system_prompt,
-      });
-      setActiveModel(created);
-      setRevealedApiKey(null);
-      setActiveJob(null);
-      await loadWorkspaceData();
-      setSubView(goDirectToChat ? "chatbot" : "training");
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Could not initialize model");
-    }
+  const go = (s: Screen) => {
+    setError(null);
+    setScreen(s);
+    topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
 
-  // Document Upload Handler
-  const handleFilesUpload = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0 || !activeModel) return;
-    setIsUploading(true);
-    setErrorBanner(null);
-    try {
-      await skybeakApi.uploadDocuments(activeModel.id, Array.from(fileList));
-      await loadModelDetails(activeModel.id);
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Document upload failed");
-    } finally {
-      setIsUploading(false);
+  const allBases = [...general, ...industry];
+  const baseOf = (id: string) => allBases.find((b) => b.id === id);
+  const modelOf = (id: string) => models.find((m) => m.id === id);
+
+  const parentOf = (s: Screen): Screen | null => {
+    switch (s.name) {
+      case "home":
+        return null;
+      case "category":
+      case "usage":
+      case "model":
+        return HOME;
+      case "base":
+        return { name: "category", cat: baseOf(s.baseId)?.category === "industry" ? "industry" : "general" };
+      case "build":
+        return { name: "model", modelId: s.modelId };
     }
   };
-
-  // Database Connection Handlers
-  const handleTestDb = async () => {
-    if (!dbUri.trim()) return;
-    setIsTestingDb(true);
-    setDbTestSuccess(false);
-    setErrorBanner(null);
-    try {
-      const res = await skybeakApi.testDatabase(dbUri);
-      setAvailableTables(res.tables);
-      setSelectedTables(res.tables.slice(0, 5));
-      setDbTestSuccess(true);
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Database test failed");
-    } finally {
-      setIsTestingDb(false);
+  const labelOf = (s: Screen): string => {
+    switch (s.name) {
+      case "home":
+        return "Home";
+      case "category":
+        return CATEGORY_INFO[s.cat].title;
+      case "base":
+        return baseOf(s.baseId)?.name || "Model";
+      case "build":
+        return "Knowledge & generate";
+      case "model":
+        return modelOf(s.modelId)?.name || "My model";
+      case "usage":
+        return "Usage";
     }
   };
-
-  const handleAttachDb = async () => {
-    if (!activeModel || !dbUri.trim()) return;
-    setErrorBanner(null);
-    try {
-      await skybeakApi.connectDatabase(activeModel.id, {
-        db_type: dbType,
-        db_label: dbLabel.trim() || "Connected SQL Database",
-        connection_uri: dbUri,
-        selected_tables: selectedTables.length > 0 ? selectedTables : undefined,
-      });
-      setDbUri("");
-      setDbTestSuccess(false);
-      await loadModelDetails(activeModel.id);
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Failed to attach database");
-    }
-  };
-
-  const handleRemoveSource = async (sourceId: string) => {
-    if (!activeModel) return;
-    await skybeakApi.removeSource(activeModel.id, sourceId);
-    await loadModelDetails(activeModel.id);
-  };
-
-  // Trigger 9-Stage Generate Model Pipeline
-  const handleGenerateModel = async () => {
-    if (!activeModel) return;
-    setErrorBanner(null);
-    try {
-      const res = await skybeakApi.generateModel(activeModel.id);
-      if (res.initial_api_key) {
-        setRevealedApiKey(res.initial_api_key);
-      }
-      const job = await skybeakApi.getJobStatus(res.job_id);
-      setActiveJob(job);
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Failed to start model generation");
-    }
-  };
-
-  // Chatbot Send Handler
-  const handleSendChat = async () => {
-    if (!chatInput.trim() || !activeModel || isBotTyping) return;
-    const prompt = chatInput.trim();
-    setChatInput("");
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, role: "user", content: prompt },
-    ]);
-    setIsBotTyping(true);
-    try {
-      const res = await skybeakApi.chat(activeModel.id, {
-        message: prompt,
-        use_rag: useRagContext,
-      });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: "assistant",
-          content: res.reply,
-          sources: res.sources_used,
-          latencyMs: res.latency_ms,
-          tokens: res.tokens,
-        },
-      ]);
-      const stats = await skybeakApi.getAnalytics();
-      setAnalytics(stats);
-    } catch (e: unknown) {
-      setErrorBanner(e instanceof Error ? e.message : "Chat inference failed");
-    } finally {
-      setIsBotTyping(false);
-    }
-  };
+  const trail: Screen[] = [];
+  for (let cur: Screen | null = screen; cur; cur = parentOf(cur)) trail.unshift(cur);
+  const parent = parentOf(screen);
+  const base = screen.name === "base" ? baseOf(screen.baseId) : undefined;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Header & Guided Workflow Navigation */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#F1F5F9]/12 pb-5">
-        <div className="flex items-start gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-white p-1.5 shadow border border-black/10 flex items-center justify-center flex-shrink-0">
-            <Image
-              src="/assets/sky-beak-llm-logo.jpg"
-              alt="Sky Beak LLM Logo"
-              width={48}
-              height={48}
-              className="object-contain w-full h-full"
-            />
+    <div ref={topRef} className="space-y-6 animate-in fade-in duration-200 scroll-mt-24">
+      {/* -------- header -------- */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-white p-1.5 shadow border border-black/10 flex items-center justify-center shrink-0">
+            <Image src="/assets/sky-beak-llm-logo.jpg" alt="Sky Beak logo" width={44} height={44} className="object-contain w-full h-full" />
           </div>
-          <div>
-            <div className="inline-flex items-center gap-2 text-[#14B8A6] text-xs font-semibold mb-1">
-              <BrainCircuit className="w-3.5 h-3.5" />
-              <span>
-                SkyBeak RAG Trainer &amp; Deployment Platform •{" "}
-                {backendOnline ? "Backend Connected" : "Backend Offline (Start port 8000)"}
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-[#F1F5F9]">
-              SkyBeak AI Platform
-            </h1>
-            <p className="text-xs sm:text-sm text-[#F1F5F9]/75 mt-0.5">
-              Workflow: 1. Select Model → 2. Configure Knowledge (DB + Docs) → 3. Generate Model → 4. Chat or Deploy via API
-            </p>
+          <div className="space-y-1.5 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center flex-wrap gap-1 text-xs font-semibold">
+              <span className="text-[#14B8A6] font-bold tracking-wider mr-1">SKY BEAK AI</span>
+              {trail.map((s, i) => (
+                <React.Fragment key={i}>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#F1F5F9]/40" />
+                  {i === trail.length - 1 ? (
+                    <span className="text-[#F1F5F9]">{labelOf(s)}</span>
+                  ) : (
+                    <button onClick={() => go(s)} className="text-[#F1F5F9]/65 hover:text-[#14B8A6] cursor-pointer">
+                      {labelOf(s)}
+                    </button>
+                  )}
+                </React.Fragment>
+              ))}
+            </nav>
+            {parent ? (
+              <button onClick={() => go(parent)} className="inline-flex items-center gap-1.5 text-sm font-bold text-[#F1F5F9]/80 hover:text-[#14B8A6] cursor-pointer">
+                <ArrowLeft className="w-4 h-4" /> Back to {labelOf(parent)}
+              </button>
+            ) : (
+              <div className="text-sm text-[#F1F5F9]/70">Build your own AI assistant, then chat with it or use it from your app.</div>
+            )}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+          <Btn size="sm" variant={screen.name === "home" ? "primary" : "secondary"} onClick={() => go(HOME)}>
+            <Bot className="w-3.5 h-3.5" /> My models
+          </Btn>
+          <Btn size="sm" variant={screen.name === "usage" ? "primary" : "secondary"} onClick={() => go({ name: "usage" })}>
+            <BarChart3 className="w-3.5 h-3.5" /> Usage
+          </Btn>
+        </div>
+      </div>
 
-        {/* Navigation Tabs */}
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { id: "models" as const, label: "1. General & Models", icon: Cpu },
-            { id: "industry" as const, label: "2. Industry Models", icon: Building2 },
-            { id: "training" as const, label: "3. Knowledge & Generate", icon: Database },
-            { id: "chatbot" as const, label: "4. Online Chatbot", icon: MessageSquare },
-            { id: "dashboard" as const, label: "5. My Models & API", icon: Layers },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = subView === tab.id;
+      {!online && (
+        <div className="p-4 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm text-[#F1F5F9] space-y-1">
+          <div className="font-bold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-500" /> The Sky Beak server isn&apos;t running
+          </div>
+          <div className="text-xs text-[#F1F5F9]/75">
+            Start the backend (port 8000), then{" "}
+            <button onClick={loadAll} className="underline font-bold cursor-pointer">
+              try again
+            </button>
+            .
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/40 text-sm text-[#F1F5F9] flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-red-500 shrink-0" /> {error}
+          </span>
+          <button onClick={() => setError(null)} className="text-xs underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* -------- screens -------- */}
+      {!loaded ? (
+        <Loading />
+      ) : screen.name === "home" ? (
+        <HomeScreen models={models} baseOf={baseOf} counts={{ general: general.length, industry: industry.length }} go={go} />
+      ) : screen.name === "category" ? (
+        <CategoryScreen cat={screen.cat} bases={screen.cat === "general" ? general : industry} go={go} />
+      ) : screen.name === "base" ? (
+        base ? (
+          <BaseScreen
+            key={base.id}
+            base={base}
+            go={go}
+            onError={setError}
+            onCreated={(m) => {
+              loadAll();
+              go({ name: "build", modelId: m.id });
+            }}
+          />
+        ) : (
+          <Loading />
+        )
+      ) : screen.name === "build" ? (
+        <BuildScreen key={screen.modelId} modelId={screen.modelId} go={go} onError={setError} onChanged={loadAll} />
+      ) : screen.name === "model" ? (
+        <ModelScreen key={screen.modelId} modelId={screen.modelId} initialTab={screen.tab || "chat"} baseOf={baseOf} go={go} onError={setError} />
+      ) : (
+        <UsageScreen models={models} onError={setError} />
+      )}
+    </div>
+  );
+};
+
+// ====================================================================== home
+function HomeScreen({
+  models,
+  baseOf,
+  counts,
+  go,
+}: {
+  models: ConfiguredModelItem[];
+  baseOf: (id: string) => CatalogModel | undefined;
+  counts: Record<Category, number>;
+  go: (s: Screen) => void;
+}) {
+  return (
+    <div className="space-y-8">
+      <div className="space-y-4">
+        <div>
+          <h1 className="text-2xl font-bold text-[#F1F5F9]">Create a new AI model</h1>
+          <p className="text-sm text-[#F1F5F9]/70 mt-1">Pick a type to see the models you can start from.</p>
+        </div>
+        <div className="grid md:grid-cols-2 gap-5">
+          {(["general", "industry"] as const).map((c) => {
+            const info = CATEGORY_INFO[c];
+            const Icon = info.icon;
             return (
               <button
-                key={tab.id}
-                onClick={() => setSubView(tab.id)}
-                className={`px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                  isActive
-                    ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A] shadow-md"
-                    : "glass-panel text-[#F1F5F9]/80 hover:border-[#14B8A6]/45"
-                }`}
+                key={c}
+                onClick={() => go({ name: "category", cat: c })}
+                className="text-left rounded-2xl glass-panel border border-[#F1F5F9]/12 hover:border-[#14B8A6] p-6 flex gap-4 transition-colors cursor-pointer group"
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{tab.label}</span>
+                <span className="w-12 h-12 rounded-2xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center shrink-0">
+                  <Icon className="w-6 h-6" />
+                </span>
+                <span className="space-y-1.5">
+                  <span className="block text-lg font-bold text-[#F1F5F9]">{info.title}</span>
+                  <span className="block text-sm text-[#14B8A6] font-semibold">{info.tagline}</span>
+                  <span className="block text-xs text-[#F1F5F9]/70 leading-relaxed">{info.about}</span>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#14B8A6] pt-1">
+                    See {counts[c]} model{counts[c] === 1 ? "" : "s"} <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {errorBanner && (
-        <div className="p-3.5 rounded-xl bg-red-500/15 border border-red-500/40 text-xs text-red-300 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{errorBanner}</span>
-          </div>
-          <button onClick={() => setErrorBanner(null)} className="underline cursor-pointer">
-            Dismiss
-          </button>
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-xl font-bold text-[#F1F5F9]">My models</h2>
+          <p className="text-sm text-[#F1F5F9]/70 mt-1">Open one to chat with it, get API keys, or add more knowledge.</p>
         </div>
-      )}
-
-      {/* =====================================================================
-          SCREEN 1: INITIAL DASHBOARD (GENERAL AI + INDUSTRY OVERVIEW)
-         ===================================================================== */}
-      {subView === "models" && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Category A: General AI Models */}
-            <div className="p-6 rounded-3xl glass-panel border border-[#F1F5F9]/15 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase text-[#14B8A6]">
-                  Category 1 • Ready Out-of-the-Box
-                </span>
-                <Sparkles className="w-4 h-4 text-[#14B8A6]" />
-              </div>
-              <h2 className="text-xl font-bold text-[#F1F5F9]">General AI Models</h2>
-              <p className="text-xs text-[#F1F5F9]/75">
-                Access general-purpose AI immediately without industry training—or optionally attach documents/databases for a personalized RAG chatbot &amp; API.
-              </p>
-
-              <div className="space-y-3 pt-2">
-                {generalModels.map((gm) => (
-                  <div
-                    key={gm.id}
-                    className="p-4 rounded-2xl bg-black/40 border border-[#F1F5F9]/12 space-y-3"
-                  >
-                    <div>
-                      <h3 className="text-sm font-bold text-[#F1F5F9]">{gm.name}</h3>
-                      <p className="text-xs text-[#F1F5F9]/70 mt-1">{gm.description}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        onClick={() => handleSelectBaseModel(gm, true)}
-                        className="codos-cta-btn px-3.5 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
-                      >
-                        Use Online Chatbot →
-                      </button>
-                      <button
-                        onClick={() => handleSelectBaseModel(gm, false)}
-                        className="px-3.5 py-2 rounded-xl glass-panel border border-[#F1F5F9]/15 text-xs font-bold text-[#F1F5F9] hover:border-[#14B8A6] cursor-pointer"
-                      >
-                        + Add RAG Docs / DB
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Category B: Industry-Specific AI Models */}
-            <div className="p-6 rounded-3xl glass-panel border-2 border-[#14B8A6]/60 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold uppercase text-[#14B8A6]">
-                  Category 2 • Domain Fine-Tuned v4 Models
-                </span>
-                <Building2 className="w-4 h-4 text-[#14B8A6]" />
-              </div>
-              <h2 className="text-xl font-bold text-[#F1F5F9]">
-                Industry-Specific AI Models
-              </h2>
-              <p className="text-xs text-[#F1F5F9]/75">
-                Choose from SkyBeak’s specialized vertical models (SME Business, Retail/E-Commerce/Manufacturing, Healthcare) and ground them on your database and documents.
-              </p>
-
-              <div className="space-y-2.5 pt-2">
-                {industryModels.map((im) => (
-                  <div
-                    key={im.id}
-                    className="p-3.5 rounded-2xl bg-black/40 border border-[#F1F5F9]/12 flex items-center justify-between gap-3"
-                  >
-                    <div>
-                      <span className="text-[10px] font-mono font-bold text-[#14B8A6] block">
-                        {im.industry}
-                      </span>
-                      <span className="text-sm font-bold text-[#F1F5F9]">{im.name}</span>
-                    </div>
-                    <button
-                      onClick={() => {
-                        setSelectedIndustry(im);
-                        setSubView("industry");
-                      }}
-                      className="codos-cta-btn px-3.5 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer flex-shrink-0"
-                    >
-                      Configure →
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          SCREEN 2: INDUSTRY SELECTION INTERFACE (TASK #8)
-         ===================================================================== */}
-      {subView === "industry" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {industryModels.map((ind) => {
-              const Icon = (ind.industry && INDUSTRY_ICONS[ind.industry]) || Building2;
-              const isSelected = selectedIndustry?.id === ind.id;
-              return (
-                <div
-                  key={ind.id}
-                  onClick={() => setSelectedIndustry(ind)}
-                  className={`p-5 rounded-2xl glass-panel border transition-all cursor-pointer space-y-3 ${
-                    isSelected
-                      ? "border-2 border-[#14B8A6] shadow-xl"
-                      : "border-[#F1F5F9]/12 hover:border-[#14B8A6]/45"
-                  }`}
-                >
-                  <div className="w-10 h-10 rounded-xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center">
-                    <Icon className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-mono font-bold text-[#14B8A6] uppercase">
-                      {ind.industry}
-                    </span>
-                    <h3 className="text-base font-bold text-[#F1F5F9] mt-0.5">
-                      {ind.name}
-                    </h3>
-                  </div>
-                  <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                    {ind.description}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-
-          {selectedIndustry && (
-            <div className="lg:col-span-5 p-6 rounded-3xl glass-panel border-2 border-[#14B8A6] space-y-4">
-              <span className="text-[11px] font-mono font-bold text-[#14B8A6] uppercase">
-                Step 1 • Configure Selected Industry Model
-              </span>
-              <h3 className="text-xl font-bold text-[#F1F5F9]">
-                {selectedIndustry.name}
-              </h3>
-              <p className="text-xs text-[#F1F5F9]/80">{selectedIndustry.description}</p>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#F1F5F9]/80 block">
-                  Your Custom Model Name
-                </label>
-                <input
-                  type="text"
-                  value={newModelName}
-                  onChange={(e) => setNewModelName(e.target.value)}
-                  placeholder="e.g., acme-retail-support-ai"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs font-mono text-[#F1F5F9] outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#F1F5F9]/80 block">
-                  System Instructions (Optional Override)
-                </label>
-                <textarea
-                  rows={3}
-                  value={customSystemPrompt || selectedIndustry.default_system_prompt}
-                  onChange={(e) => setCustomSystemPrompt(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9] outline-none"
-                />
-              </div>
-
+        {models.length === 0 ? (
+          <Panel className="p-10 text-center">
+            <Bot className="w-8 h-8 text-[#14B8A6] mx-auto mb-3" />
+            <div className="text-base font-bold text-[#F1F5F9]">No models yet</div>
+            <div className="text-sm text-[#F1F5F9]/70 mt-1">Pick General AI or Industry AI above to create your first one.</div>
+          </Panel>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {models.map((m) => (
               <button
-                onClick={() => handleSelectBaseModel(selectedIndustry, false)}
-                className="codos-cta-btn w-full py-3 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                key={m.id}
+                onClick={() => go(m.status === "DRAFT" ? { name: "build", modelId: m.id } : { name: "model", modelId: m.id })}
+                className="text-left rounded-2xl glass-panel border border-[#F1F5F9]/12 hover:border-[#14B8A6] p-5 space-y-3 transition-colors cursor-pointer"
               >
-                <span>Proceed to Knowledge Sources (DB &amp; Docs) →</span>
+                <div className="flex items-center justify-between gap-2">
+                  <Bot className="w-5 h-5 text-[#14B8A6]" />
+                  <StatusBadge status={m.status} />
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-[#F1F5F9] break-all">{m.name}</div>
+                  <div className="text-xs text-[#F1F5F9]/65 mt-0.5">{baseOf(m.base_model_id)?.name || m.industry || "General AI"}</div>
+                </div>
+                <div className="text-xs font-bold text-[#14B8A6] inline-flex items-center gap-1">
+                  {m.status === "DRAFT" ? "Continue setup" : "Open"} <ArrowRight className="w-3.5 h-3.5" />
+                </div>
               </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* =====================================================================
-          SCREEN 3: CONFIGURE KNOWLEDGE SOURCES (OPTION A, B, C) & 9-STAGE GENERATE
-         ===================================================================== */}
-      {subView === "training" && (
-        <div className="space-y-6">
-          {/* Active Model Selector Bar */}
-          <div className="p-4 rounded-2xl glass-panel border border-[#F1F5F9]/15 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className="text-xs font-bold text-[#F1F5F9]">Configuring Model:</span>
-              <select
-                value={activeModel?.id || ""}
-                onChange={(e) => {
-                  const found = userModels.find((m) => m.id === e.target.value);
-                  if (found) setActiveModel(found);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-[#0F172A] border border-[#F1F5F9]/20 text-xs font-bold text-[#14B8A6]"
-              >
-                {userModels.map((m) => (
-                  <option className="bg-[#0B1120] text-slate-100" key={m.id} value={m.id}>
-                    {m.name} ({m.status})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Option A / B / C Mode Switcher (Non-mutually exclusive) */}
-            <div className="flex flex-wrap gap-2">
-              {[
-                { id: "database" as const, label: "Option A: Connect Database" },
-                { id: "documents" as const, label: "Option B: Upload Documents" },
-                { id: "both" as const, label: "Option C: Use Both (DB + Docs)" },
-              ].map((opt) => (
-                <button
-                  key={opt.id}
-                  onClick={() => setKnowledgeMode(opt.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                    knowledgeMode === opt.id
-                      ? "bg-[#14B8A6] text-[#0F172A]"
-                      : "glass-panel text-[#F1F5F9]/75"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left 7 Columns: Database Connector & Document Dropzone */}
-            <div className="lg:col-span-7 space-y-5">
-              {/* Option A / C: Database Connection Card */}
-              {(knowledgeMode === "database" || knowledgeMode === "both") && (
-                <div className="p-5 rounded-3xl glass-panel border border-[#F1F5F9]/15 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Database className="w-4 h-4 text-[#14B8A6]" />
-                    <h3 className="text-sm font-bold text-[#F1F5F9]">
-                      Connect Existing Database (Read-Only RAG Indexing)
-                    </h3>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <select
-                      value={dbType}
-                      onChange={(e) =>
-                        setDbType(e.target.value as "postgresql" | "mysql" | "mssql")
-                      }
-                      className="px-3 py-2 rounded-xl bg-[#0F172A] border border-[#F1F5F9]/15 text-xs text-[#F1F5F9]"
-                    >
-                      <option className="bg-[#0B1120] text-slate-100" value="postgresql">PostgreSQL / Azure PG</option>
-                      <option className="bg-[#0B1120] text-slate-100" value="mysql">MySQL / MariaDB</option>
-                      <option className="bg-[#0B1120] text-slate-100" value="mssql">SQL Server (MSSQL)</option>
-                    </select>
-                    <input
-                      type="text"
-                      value={dbLabel}
-                      onChange={(e) => setDbLabel(e.target.value)}
-                      placeholder="Connection Label"
-                      className="sm:col-span-2 px-3 py-2 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9]"
-                    />
-                  </div>
-
-                  <input
-                    type="password"
-                    value={dbUri}
-                    onChange={(e) => setDbUri(e.target.value)}
-                    placeholder="postgresql://readonly_user:password@host:5432/dbname"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs font-mono text-[#F1F5F9]"
-                  />
-
-                  {availableTables.length > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="text-[11px] font-bold text-[#14B8A6]">
-                        Select Tables to Index ({selectedTables.length} selected):
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {availableTables.map((tbl) => {
-                          const checked = selectedTables.includes(tbl);
-                          return (
-                            <button
-                              key={tbl}
-                              type="button"
-                              onClick={() =>
-                                setSelectedTables((prev) =>
-                                  checked ? prev.filter((t) => t !== tbl) : [...prev, tbl]
-                                )
-                              }
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer ${
-                                checked
-                                  ? "bg-[#14B8A6] text-[#0F172A] font-bold"
-                                  : "bg-black/40 text-[#F1F5F9]/70 border border-[#F1F5F9]/15"
-                              }`}
-                            >
-                              {tbl}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleTestDb}
-                      disabled={isTestingDb || !dbUri.trim()}
-                      className="px-4 py-2 rounded-xl glass-panel border border-[#14B8A6]/50 text-xs font-bold text-[#14B8A6] cursor-pointer"
-                    >
-                      {isTestingDb ? "Testing Connection..." : "1. Test & Inspect Tables"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleAttachDb}
-                      disabled={!activeModel || !dbUri.trim()}
-                      className="codos-cta-btn px-4 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
-                    >
-                      {dbTestSuccess ? "✓ 2. Save Database Source" : "Save Database Source"}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Option B / C: Drag-and-Drop Document Upload */}
-              {(knowledgeMode === "documents" || knowledgeMode === "both") && (
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDraggingOver(true);
-                  }}
-                  onDragLeave={() => setIsDraggingOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDraggingOver(false);
-                    handleFilesUpload(e.dataTransfer.files);
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`p-7 rounded-3xl glass-panel border-2 border-dashed transition-all cursor-pointer text-center space-y-2.5 ${
-                    isDraggingOver
-                      ? "border-[#14B8A6] bg-[#14B8A6]/10"
-                      : "border-[#F1F5F9]/25 hover:border-[#14B8A6]"
-                  }`}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    accept=".pdf,.docx,.jsonl,.json,.csv,.md,.txt,.yaml"
-                    onChange={(e) => handleFilesUpload(e.target.files)}
-                    className="hidden"
-                  />
-                  <UploadCloud className="w-8 h-8 text-[#14B8A6] mx-auto" />
-                  <h3 className="text-sm font-bold text-[#F1F5F9]">
-                    {isUploading
-                      ? "Uploading files to SkyBeak..."
-                      : "Drag & Drop Documents or Click to Upload"}
-                  </h3>
-                  <p className="text-xs text-[#F1F5F9]/70">
-                    Supports PDF, DOCX, TXT, CSV, JSONL, YAML, and Markdown.
-                  </p>
-                </div>
-              )}
-
-              {/* Attached Knowledge Sources List */}
-              <div className="rounded-2xl glass-panel border border-[#F1F5F9]/12 overflow-hidden">
-                <div className="px-5 py-3 border-b border-[#F1F5F9]/10 flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#F1F5F9]">
-                    Attached Knowledge Sources ({sources.length})
-                  </span>
-                  <span className="text-[11px] font-mono text-[#14B8A6]">
-                    Non-mutually exclusive (DB + Docs combined)
-                  </span>
-                </div>
-                {sources.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#F1F5F9]/60">
-                    No documents or databases attached yet. Add at least one source above, then click Generate Model.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[#F1F5F9]/10">
-                    {sources.map((src) => (
-                      <div
-                        key={src.id}
-                        className="p-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          {src.source_type === "database" ? (
-                            <Database className="w-4 h-4 text-[#14B8A6] flex-shrink-0" />
-                          ) : (
-                            <FileText className="w-4 h-4 text-[#14B8A6] flex-shrink-0" />
-                          )}
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#F1F5F9] truncate">
-                              {src.source_type === "database"
-                                ? `${src.db_label} (${src.db_type})`
-                                : src.file_name}
-                            </div>
-                            <div className="text-[10px] font-mono text-[#F1F5F9]/65">
-                              Status: {src.status} • ~{src.token_count.toLocaleString()} tokens
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => handleRemoveSource(src.id)}
-                          className="p-1.5 text-red-400 hover:bg-red-500/15 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right 5 Columns: Generate Model Button, 9-Stage Live Status & Model Ready Screen */}
-            <div className="lg:col-span-5 p-6 rounded-3xl glass-panel border-2 border-[#14B8A6]/60 space-y-5">
-              <div>
-                <span className="text-[10px] font-mono font-bold uppercase text-[#14B8A6]">
-                  Step 3 • Build Unified RAG Knowledge Base
-                </span>
-                <h3 className="text-lg font-bold text-[#F1F5F9] mt-0.5">
-                  Generate &amp; Deploy Model
-                </h3>
-              </div>
-
-              <button
-                onClick={handleGenerateModel}
-                disabled={
-                  !activeModel ||
-                  activeJob?.status === "RUNNING" ||
-                  activeJob?.status === "QUEUED"
-                }
-                className="codos-cta-btn w-full py-3.5 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer disabled:opacity-50"
-              >
-                <Zap className="w-4 h-4" />
-                <span>
-                  {activeJob?.status === "RUNNING"
-                    ? "Generating Model..."
-                    : activeJob?.status === "FAILED"
-                    ? "Retry Model Generation"
-                    : "Generate Model"}
-                </span>
-              </button>
-
-              {/* Real-Time 9-Stage Progress Indicator */}
-              {activeJob && (
-                <div className="p-4 rounded-2xl bg-black/45 border border-[#14B8A6]/40 space-y-3">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="font-bold text-[#F1F5F9]">
-                      Stage {activeJob.current_step}/9 • {activeJob.status}
-                    </span>
-                    <span className="font-bold text-[#14B8A6]">
-                      {activeJob.progress_percent}%
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 rounded-full bg-[#F1F5F9]/15 overflow-hidden">
-                    <div
-                      className="h-full bg-[#14B8A6] transition-all duration-300"
-                      style={{ width: `${activeJob.progress_percent}%` }}
-                    />
-                  </div>
-                  <p className="text-xs font-mono text-[#F1F5F9]/85">
-                    {activeJob.step_label}
-                  </p>
-                  {activeJob.error_message && (
-                    <p className="text-xs text-red-400 font-mono">
-                      Error: {activeJob.error_message}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Step 4: Model Ready Completion Card */}
-              {activeModel?.status === "READY" && (
-                <div className="p-4 rounded-2xl bg-[#14B8A6]/10 border border-[#14B8A6] space-y-4">
-                  <div className="flex items-center gap-2 text-[#14B8A6] font-bold text-sm">
-                    <CheckCircle2 className="w-5 h-5" />
-                    <span>Model Ready: {activeModel.name}</span>
-                  </div>
-
-                  {revealedApiKey && (
-                    <div className="p-3 rounded-xl bg-black/60 border border-[#F1F5F9]/15 space-y-1.5">
-                      <span className="text-[10px] font-mono text-[#14B8A6] block">
-                        Generated Developer API Key (Copy &amp; save securely):
-                      </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <code className="text-[11px] font-mono text-[#F1F5F9] truncate">
-                          {revealedApiKey}
-                        </code>
-                        <button
-                          onClick={() => {
-                            navigator.clipboard.writeText(revealedApiKey);
-                            setCopiedKey(true);
-                            setTimeout(() => setCopiedKey(false), 2000);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-[#14B8A6] text-[#0F172A] text-[10px] font-bold cursor-pointer"
-                        >
-                          {copiedKey ? "Copied!" : "Copy Key"}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      onClick={() => setSubView("chatbot")}
-                      className="codos-cta-btn py-2.5 px-3 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Use Online Chatbot</span>
-                    </button>
-                    <button
-                      onClick={() => setSubView("dashboard")}
-                      className="py-2.5 px-3 rounded-xl glass-panel border border-[#14B8A6] text-xs font-bold text-[#14B8A6] flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>Use Through API</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          SCREEN 4: ONLINE RAG CHATBOT INTERFACE (#15, #22)
-         ===================================================================== */}
-      {subView === "chatbot" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-4 p-5 rounded-3xl glass-panel border border-[#F1F5F9]/15 space-y-4">
-            <h3 className="text-sm font-bold text-[#F1F5F9]">Active Chatbot Model</h3>
-            <select
-              value={activeModel?.id || ""}
-              onChange={(e) => {
-                const found = userModels.find((m) => m.id === e.target.value);
-                if (found) setActiveModel(found);
-              }}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0F172A] border border-[#F1F5F9]/20 text-xs font-bold text-[#F1F5F9]"
-            >
-              {userModels.map((m) => (
-                <option className="bg-[#0B1120] text-slate-100" key={m.id} value={m.id}>
-                  {m.name} ({m.industry || "General AI"})
-                </option>
-              ))}
-            </select>
-
-            <div className="p-3.5 rounded-2xl bg-black/40 border border-[#F1F5F9]/12 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-[#F1F5F9] block">
-                  RAG Retrieval Grounding
-                </span>
-                <span className="text-[10px] font-mono text-[#14B8A6]">
-                  {sources.length} knowledge sources attached
-                </span>
-              </div>
-              <button
-                onClick={() => setUseRagContext(!useRagContext)}
-                className="px-3 py-1 rounded-lg bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
-              >
-                {useRagContext ? "ON" : "OFF"}
-              </button>
-            </div>
-
-            <button
-              onClick={() => setSubView("training")}
-              className="w-full py-2.5 rounded-xl glass-panel border border-[#F1F5F9]/15 text-xs font-bold text-[#F1F5F9] hover:border-[#14B8A6] flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5 text-[#14B8A6]" />
-              <span>Add More Docs or Database</span>
-            </button>
-          </div>
-
-          <div className="lg:col-span-8 rounded-3xl glass-panel border border-[#F1F5F9]/15 flex flex-col justify-between min-h-[520px] max-h-[620px]">
-            <div className="px-5 py-3.5 border-b border-[#F1F5F9]/10 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bot className="w-5 h-5 text-[#14B8A6]" />
-                <span className="text-sm font-bold text-[#F1F5F9]">
-                  {activeModel?.name || "Select or Create a Model First"}
-                </span>
-              </div>
-              <span className="text-[11px] font-mono text-[#14B8A6]">
-                {activeModel?.status || "IDLE"}
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              {messages.length === 0 && (
-                <div className="text-center text-xs text-[#F1F5F9]/60 py-12">
-                  Ask a question grounded on your connected database and uploaded documents.
-                </div>
-              )}
-              {messages.map((m) => (
-                <div
-                  key={m.id}
-                  className={`flex items-start gap-3 ${
-                    m.role === "user" ? "flex-row-reverse" : ""
-                  }`}
-                >
-                  <div className="w-8 h-8 rounded-xl bg-[#14B8A6]/20 text-[#14B8A6] flex items-center justify-center flex-shrink-0">
-                    {m.role === "user" ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
-                  </div>
-                  <div className="max-w-[80%] p-3.5 rounded-2xl bg-black/45 border border-[#F1F5F9]/12 space-y-2">
-                    <div className="text-xs whitespace-pre-line text-[#F1F5F9] leading-relaxed">
-                      {m.content}
-                    </div>
-                    {m.role === "assistant" && (
-                      <div className="text-[10px] font-mono text-[#14B8A6] flex flex-wrap gap-3 pt-1 border-t border-[#F1F5F9]/10">
-                        {m.latencyMs !== undefined && <span>⚡ {m.latencyMs}ms</span>}
-                        {m.sources && m.sources.length > 0 && (
-                          <span>Sources: {m.sources.join(", ")}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {isBotTyping && (
-                <div className="text-xs font-mono text-[#14B8A6]">
-                  Retrieving RAG context &amp; generating response...
-                </div>
-              )}
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendChat();
-              }}
-              className="p-4 border-t border-[#F1F5F9]/10 flex gap-3"
-            >
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask your SkyBeak AI model..."
-                className="flex-1 px-4 py-2.5 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9] outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!activeModel || isBotTyping}
-                className="codos-cta-btn px-5 py-2.5 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <span>Send</span>
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================================
-          SCREEN 5: ADVANCED SKYBEAK MANAGEMENT DASHBOARD (#16-#23)
-         ===================================================================== */}
-      {subView === "dashboard" && (
-        <div className="space-y-6">
-          {/* Usage Analytics Row (#21) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: "Total API & Chat Requests", value: analytics.total_requests },
-              { label: "Total Tokens Processed", value: analytics.total_tokens.toLocaleString() },
-              { label: "Avg Inference Latency", value: `${analytics.avg_latency_ms} ms` },
-              { label: "External API Calls", value: analytics.external_api_requests },
-            ].map((stat) => (
-              <div key={stat.label} className="p-4 rounded-2xl glass-panel border border-[#F1F5F9]/12">
-                <div className="flex items-center justify-between text-[11px] text-[#F1F5F9]/65">
-                  <span>{stat.label}</span>
-                  <BarChart3 className="w-3.5 h-3.5 text-[#14B8A6]" />
-                </div>
-                <div className="text-xl font-bold font-mono text-[#14B8A6] mt-1">
-                  {stat.value}
-                </div>
-              </div>
             ))}
           </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* API Key Vault & Integration Snippet (#16, #17, #18, #19) */}
-            <div className="lg:col-span-7 p-6 rounded-3xl glass-panel border border-[#F1F5F9]/15 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-[#14B8A6]" />
-                  <h3 className="text-base font-bold text-[#F1F5F9]">
-                    Developer API Keys ({activeModel?.name})
-                  </h3>
-                </div>
-                {activeModel && (
-                  <a
-                    href={`${skybeakApi.baseUrl}/skybeak/models/${activeModel.id}/knowledge-base/export`}
-                    className="px-3 py-1.5 rounded-xl glass-panel border border-[#14B8A6]/40 text-[11px] font-bold text-[#14B8A6] flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export Knowledge Base (.jsonl)</span>
-                  </a>
-                )}
+// ====================================================================== category → starting models
+function CategoryScreen({ cat, bases, go }: { cat: Category; bases: CatalogModel[]; go: (s: Screen) => void }) {
+  const info = CATEGORY_INFO[cat];
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-[#F1F5F9]">{info.title} models</h1>
+        <p className="text-sm text-[#F1F5F9]/70 mt-1 max-w-2xl">{info.about}</p>
+      </div>
+      {bases.length === 0 ? (
+        <Panel className="p-8 text-center text-sm text-[#F1F5F9]/70">No models in this group yet.</Panel>
+      ) : (
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {bases.map((b) => {
+            const Icon = (b.industry && INDUSTRY_ICONS[b.industry]) || info.icon;
+            return (
+              <button
+                key={b.id}
+                onClick={() => go({ name: "base", baseId: b.id })}
+                className="text-left rounded-2xl glass-panel border border-[#F1F5F9]/12 hover:border-[#14B8A6] p-5 flex flex-col gap-3 transition-colors cursor-pointer group"
+              >
+                <span className="w-10 h-10 rounded-xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center">
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="flex-1">
+                  {b.industry && <span className="block text-[11px] font-bold text-[#14B8A6] uppercase">{b.industry}</span>}
+                  <span className="block text-base font-bold text-[#F1F5F9]">{b.name}</span>
+                  <span className="block text-xs text-[#F1F5F9]/70 mt-1 leading-relaxed">{b.description}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#14B8A6]">
+                  Choose <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ====================================================================== one starting model → name it
+function BaseScreen({
+  base,
+  go,
+  onError,
+  onCreated,
+}: {
+  base: CatalogModel;
+  go: (s: Screen) => void;
+  onError: (m: string) => void;
+  onCreated: (m: ConfiguredModelItem) => void;
+}) {
+  const [name, setName] = useState(`my-${slug(base.name)}`);
+  const [prompt, setPrompt] = useState(base.default_system_prompt);
+  const [busy, setBusy] = useState(false);
+  const Icon = (base.industry && INDUSTRY_ICONS[base.industry]) || (base.category === "industry" ? Building2 : Sparkles);
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const m = await skybeakApi.createModel({
+        name: name.trim() || slug(base.name),
+        base_model_id: base.id,
+        system_prompt: prompt.trim() || base.default_system_prompt,
+      });
+      onCreated(m);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not create the model");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid lg:grid-cols-5 gap-6 items-start">
+      <Panel className="lg:col-span-3 p-7 space-y-5">
+        <div className="flex items-center gap-4">
+          <span className="w-14 h-14 rounded-2xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center shrink-0">
+            <Icon className="w-7 h-7" />
+          </span>
+          <div>
+            <h1 className="text-2xl font-bold text-[#F1F5F9]">{base.name}</h1>
+            <p className="text-sm text-[#14B8A6] font-semibold">{base.industry || CATEGORY_INFO.general.tagline}</p>
+          </div>
+        </div>
+        <p className="text-sm text-[#F1F5F9]/80 leading-relaxed">{base.description}</p>
+        <div className="space-y-2.5">
+          <div className="text-sm font-bold text-[#F1F5F9]">What happens next</div>
+          {[
+            ["Name your model", "You get your own copy of this model."],
+            ["Add knowledge (optional)", "Upload documents or connect a database so it knows your business."],
+            ["Generate and get your API key", "Then chat with it here, or call it from your own app."],
+          ].map(([t, d], i) => (
+            <div key={t} className="flex gap-3">
+              <span className="w-6 h-6 rounded-full bg-[#14B8A6] text-[#0F172A] text-[11px] font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+              <span>
+                <span className="block text-sm font-bold text-[#F1F5F9]">{t}</span>
+                <span className="block text-xs text-[#F1F5F9]/65">{d}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel className="lg:col-span-2 p-6 border-[#14B8A6]/60">
+        <form onSubmit={create} className="space-y-4">
+          <h2 className="text-base font-bold text-[#F1F5F9]">Create your model</h2>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-[#F1F5F9]/85">Model name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} className={cx(inputCls, "font-mono")} placeholder="e.g. acme-support-assistant" required />
+            <span className="block text-[11px] text-[#F1F5F9]/60">Short and simple. You&apos;ll see it in My models.</span>
+          </label>
+          <details className="rounded-xl border border-[#F1F5F9]/12 p-3">
+            <summary className="text-xs font-bold text-[#F1F5F9]/80 cursor-pointer">How it should behave (optional)</summary>
+            <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={cx(inputCls, "mt-3 text-xs")} />
+            <span className="block text-[11px] text-[#F1F5F9]/60 mt-1.5">Already filled in with a good default. Change it only if you want a different tone or rules.</span>
+          </details>
+          <Btn type="submit" loading={busy} className="w-full">
+            Create model <ArrowRight className="w-4 h-4" />
+          </Btn>
+          <Btn type="button" variant="ghost" className="w-full" onClick={() => go({ name: "category", cat: base.category === "industry" ? "industry" : "general" })}>
+            Pick a different model
+          </Btn>
+        </form>
+      </Panel>
+    </div>
+  );
+}
+
+// ====================================================================== model data
+function useModel(modelId: string, onError: (m: string) => void) {
+  const [model, setModel] = useState<ConfiguredModelItem | null>(null);
+  const [sources, setSources] = useState<KnowledgeSourceItem[]>([]);
+  const [keys, setKeys] = useState<ApiKeyItem[]>([]);
+  const [job, setJob] = useState<ProcessingJobItem | null>(null);
+
+  const fetchDetails = useCallback(
+    () =>
+      skybeakApi.getModelDetails(modelId).then(
+        (d) => d,
+        (e) => {
+          onError(e instanceof Error ? e.message : "Could not load this model");
+          return null;
+        }
+      ),
+    [modelId, onError]
+  );
+  const apply = (d: Awaited<ReturnType<typeof skybeakApi.getModelDetails>>) => {
+    setModel(d.model);
+    setSources(d.knowledge_sources);
+    setKeys(d.api_keys);
+    setJob(d.latest_job);
+  };
+
+  const reload = useCallback(async () => {
+    const d = await fetchDetails();
+    if (d) {
+      setModel(d.model);
+      setSources(d.knowledge_sources);
+      setKeys(d.api_keys);
+      setJob(d.latest_job);
+    }
+  }, [fetchDetails]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchDetails().then((d) => {
+      if (alive && d) apply(d);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [fetchDetails]);
+
+  return { model, sources, keys, job, setJob, reload };
+}
+
+// ====================================================================== 1 + 2. knowledge & generate
+function BuildScreen({
+  modelId,
+  go,
+  onError,
+  onChanged,
+}: {
+  modelId: string;
+  go: (s: Screen) => void;
+  onError: (m: string) => void;
+  onChanged: () => void;
+}) {
+  const { model, sources, job, setJob, reload } = useModel(modelId, onError);
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+  const [keySaved, setKeySaved] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [showDb, setShowDb] = useState(false);
+  const [dbType, setDbType] = useState<"postgresql" | "mysql" | "mssql">("postgresql");
+  const [dbLabel, setDbLabel] = useState("Company database");
+  const [dbUri, setDbUri] = useState("");
+  const [tables, setTables] = useState<string[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [testing, setTesting] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  // Follow the generation job until it finishes
+  useEffect(() => {
+    if (!job || (job.status !== "QUEUED" && job.status !== "RUNNING")) return;
+    const t = setInterval(async () => {
+      try {
+        const j = await skybeakApi.getJobStatus(job.id);
+        setJob(j);
+        if (j.status === "COMPLETED" || j.status === "FAILED") {
+          clearInterval(t);
+          await reload();
+          onChanged();
+        }
+      } catch {
+        clearInterval(t);
+      }
+    }, 1200);
+    return () => clearInterval(t);
+  }, [job, setJob, reload, onChanged]);
+
+  const upload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      await skybeakApi.uploadDocuments(modelId, Array.from(files));
+      await reload();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const testDb = async () => {
+    setTesting(true);
+    try {
+      const r = await skybeakApi.testDatabase(dbUri);
+      setTables(r.tables);
+      setPicked(r.tables.slice(0, 5));
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : "";
+      onError(
+        "Couldn't connect to that database. Check the address, username and password, and that the database accepts outside connections." +
+          (detail ? ` (Details: ${detail.slice(0, 140)}${detail.length > 140 ? "…" : ""})` : "")
+      );
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const saveDb = async () => {
+    try {
+      await skybeakApi.connectDatabase(modelId, {
+        db_type: dbType,
+        db_label: dbLabel.trim() || "Connected database",
+        connection_uri: dbUri,
+        selected_tables: picked.length ? picked : undefined,
+      });
+      setDbUri("");
+      setTables([]);
+      setShowDb(false);
+      await reload();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not save the database");
+    }
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await skybeakApi.removeSource(modelId, id);
+      await reload();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not remove it");
+    }
+  };
+
+  const generate = async () => {
+    setStarting(true);
+    try {
+      const r = await skybeakApi.generateModel(modelId);
+      if (r.initial_api_key) {
+        setRevealedKey(r.initial_api_key);
+        setKeySaved(false);
+      }
+      setJob(await skybeakApi.getJobStatus(r.job_id));
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not start generating");
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  if (!model) return <Loading />;
+
+  const running = job?.status === "QUEUED" || job?.status === "RUNNING";
+  // General AI models are usable for chat straight away (status READY) but have no API key and none of
+  // your knowledge until they are generated, so "built" means a generation job actually finished.
+  const built = job?.status === "COMPLETED";
+  const ready = model.status === "READY" && !running;
+  const step: 1 | 2 | 3 = running ? 2 : built && ready ? 3 : sources.length > 0 ? 2 : 1;
+  const mustSaveKey = !!revealedKey && !keySaved;
+
+  return (
+    <div className="space-y-6">
+      <StepBar step={step} />
+      <div>
+        <h1 className="text-2xl font-bold text-[#F1F5F9] break-all">{model.name}</h1>
+        <p className="text-sm text-[#F1F5F9]/70 mt-1">Give it your documents or database so it answers about your business, then generate it.</p>
+      </div>
+
+      <div className="grid lg:grid-cols-12 gap-6 items-start">
+        {/* ---------- step 1: knowledge ---------- */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="text-sm font-bold text-[#F1F5F9]">1. Add knowledge (optional)</div>
+
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              upload(e.dataTransfer.files);
+            }}
+            onClick={() => fileRef.current?.click()}
+            className={cx(
+              "p-7 rounded-2xl glass-panel border-2 border-dashed text-center space-y-2 cursor-pointer transition-colors",
+              dragging ? "border-[#14B8A6] bg-[#14B8A6]/10" : "border-[#F1F5F9]/15 hover:border-[#14B8A6]"
+            )}
+          >
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept=".pdf,.docx,.jsonl,.json,.csv,.md,.txt,.yaml"
+              onChange={(e) => upload(e.target.files)}
+              className="hidden"
+            />
+            {uploading ? <Loader2 className="w-8 h-8 text-[#14B8A6] mx-auto animate-spin" /> : <UploadCloud className="w-8 h-8 text-[#14B8A6] mx-auto" />}
+            <div className="text-sm font-bold text-[#F1F5F9]">{uploading ? "Uploading…" : "Drop documents here or click to choose"}</div>
+            <div className="text-xs text-[#F1F5F9]/65">PDF, Word, TXT, CSV, JSON, YAML or Markdown</div>
+          </div>
+
+          <Panel className="p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-[#14B8A6]" />
+                <span className="text-sm font-bold text-[#F1F5F9]">Connect a database</span>
               </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newKeyName}
-                  onChange={(e) => setNewKeyName(e.target.value)}
-                  placeholder="Key label (e.g., Mobile App)"
-                  className="flex-1 px-3 py-2 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9]"
-                />
-                <button
-                  onClick={async () => {
-                    if (!activeModel) return;
-                    const created = await skybeakApi.createApiKey(activeModel.id, newKeyName);
-                    setRevealedApiKey(created.api_key);
-                    await loadModelDetails(activeModel.id);
-                  }}
-                  className="codos-cta-btn px-4 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
-                >
-                  + Generate Key
-                </button>
-              </div>
-
-              {revealedApiKey && (
-                <div className="p-3 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6] text-xs font-mono text-[#F1F5F9] flex items-center justify-between">
-                  <span className="truncate">{revealedApiKey}</span>
-                  <button
-                    onClick={() => navigator.clipboard.writeText(revealedApiKey)}
-                    className="px-2.5 py-1 rounded bg-[#14B8A6] text-[#0F172A] font-bold cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+              {!showDb && (
+                <Btn size="sm" variant="secondary" onClick={() => setShowDb(true)}>
+                  <PlusCircle className="w-3.5 h-3.5" /> Connect
+                </Btn>
               )}
-
-              <div className="divide-y divide-[#F1F5F9]/10">
-                {apiKeys.map((k) => (
-                  <div key={k.id} className="py-2.5 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-[#F1F5F9]">{k.name}</span>
-                      <span className="font-mono text-[#14B8A6] ml-2">{k.key_prefix}</span>
-                      <span className="ml-2 text-[10px] text-[#F1F5F9]/60">
-                        {k.is_active ? "Active" : "Revoked"}
-                      </span>
+            </div>
+            {!showDb ? (
+              <p className="text-xs text-[#F1F5F9]/65">PostgreSQL, MySQL or SQL Server. Use a read-only user: Sky Beak only reads.</p>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <select value={dbType} onChange={(e) => setDbType(e.target.value as typeof dbType)} className={cx(inputCls, "bg-[#0F172A]")}>
+                    <option className="bg-[#0B1120] text-slate-100" value="postgresql">
+                      PostgreSQL
+                    </option>
+                    <option className="bg-[#0B1120] text-slate-100" value="mysql">
+                      MySQL / MariaDB
+                    </option>
+                    <option className="bg-[#0B1120] text-slate-100" value="mssql">
+                      SQL Server
+                    </option>
+                  </select>
+                  <input value={dbLabel} onChange={(e) => setDbLabel(e.target.value)} placeholder="Name, e.g. Shop database" className={cx(inputCls, "sm:col-span-2")} />
+                </div>
+                <input
+                  type="password"
+                  value={dbUri}
+                  onChange={(e) => {
+                    setDbUri(e.target.value);
+                    setTables([]);
+                  }}
+                  placeholder="postgresql://readonly_user:password@host:5432/dbname"
+                  className={cx(inputCls, "font-mono text-xs")}
+                />
+                {tables.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-[#14B8A6]">Connected. Pick the tables to use ({picked.length} picked):</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {tables.map((t) => {
+                        const on = picked.includes(t);
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setPicked((p) => (on ? p.filter((x) => x !== t) : [...p, t]))}
+                            className={cx(
+                              "px-2.5 py-1 rounded-lg text-[11px] font-mono cursor-pointer border",
+                              on ? "bg-[#14B8A6] text-[#0F172A] font-bold border-[#14B8A6]" : "text-[#F1F5F9]/70 border-[#F1F5F9]/15"
+                            )}
+                          >
+                            {t}
+                          </button>
+                        );
+                      })}
                     </div>
-                    {k.is_active && activeModel && (
-                      <button
-                        onClick={async () => {
-                          await skybeakApi.revokeApiKey(activeModel.id, k.id);
-                          await loadModelDetails(activeModel.id);
-                        }}
-                        className="text-red-400 hover:underline text-[11px] cursor-pointer"
-                      >
-                        Revoke
-                      </button>
-                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 justify-end">
+                  <Btn size="sm" variant="ghost" onClick={() => setShowDb(false)}>
+                    Cancel
+                  </Btn>
+                  {tables.length === 0 ? (
+                    <Btn size="sm" loading={testing} disabled={!dbUri.trim()} onClick={testDb}>
+                      Test connection
+                    </Btn>
+                  ) : (
+                    <Btn size="sm" onClick={saveDb}>
+                      <Check className="w-3.5 h-3.5" /> Save database
+                    </Btn>
+                  )}
+                </div>
+              </div>
+            )}
+          </Panel>
+
+          <Panel>
+            <div className="px-5 py-3 border-b border-[#F1F5F9]/10 text-sm font-bold text-[#F1F5F9]">Added knowledge ({sources.length})</div>
+            {sources.length === 0 ? (
+              <div className="p-5 text-xs text-[#F1F5F9]/65">Nothing yet. You can still generate: it then answers from general knowledge only.</div>
+            ) : (
+              <div className="divide-y divide-[#F1F5F9]/10">
+                {sources.map((s) => (
+                  <div key={s.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {s.source_type === "database" ? <Database className="w-4 h-4 text-[#14B8A6] shrink-0" /> : <FileText className="w-4 h-4 text-[#14B8A6] shrink-0" />}
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[#F1F5F9] truncate">{s.source_type === "database" ? `${s.db_label} (${s.db_type})` : s.file_name}</div>
+                        <div className="text-[11px] text-[#F1F5F9]/60">
+                          {s.status === "INDEXED"
+                            ? `Learned · ~${s.token_count.toLocaleString()} tokens`
+                            : s.status === "ERROR"
+                              ? `Problem: ${s.error_message || "could not read it"}`
+                              : "Added · read when you generate"}
+                        </div>
+                      </div>
+                    </div>
+                    <button onClick={() => remove(s.id)} className="p-1.5 text-red-500 hover:bg-red-500/10 rounded-lg cursor-pointer" aria-label="Remove">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
+            )}
+          </Panel>
+        </div>
 
-              <div className="p-3.5 rounded-xl bg-black/50 border border-[#F1F5F9]/12 space-y-1.5">
-                <span className="text-[10px] font-mono font-bold text-[#14B8A6] uppercase block">
-                  External Application Integration (cURL)
-                </span>
-                <pre className="text-[11px] font-mono text-[#F1F5F9]/90 overflow-x-auto">
-{`curl -X POST ${skybeakApi.baseUrl}/skybeak/external/chat \\
-  -H "Authorization: Bearer sb_live_YOUR_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"message": "Query my connected knowledge base", "use_rag": true}'`}
-                </pre>
+        {/* ---------- step 2: generate ---------- */}
+        <Panel className="lg:col-span-5 p-6 space-y-5 border-[#14B8A6]/60 lg:sticky lg:top-4">
+          <div className="text-sm font-bold text-[#F1F5F9]">2. Generate your model</div>
+          {!(built && ready) && (
+            <>
+              <Btn className="w-full" onClick={generate} loading={starting} disabled={running}>
+                <Zap className="w-4 h-4" />
+                {running ? "Generating…" : job?.status === "FAILED" ? "Try again" : "Generate model"}
+              </Btn>
+              {!running && (
+                <p className="text-xs text-[#F1F5F9]/65">
+                  {ready
+                    ? "It already works for chat. Generating adds your knowledge and gives you your API key."
+                    : "Takes about a minute. You get your API key as soon as it starts."}
+                </p>
+              )}
+            </>
+          )}
+
+          {job && running && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-[#F1F5F9]">Step {job.current_step} of 9</span>
+                <span className="font-bold text-[#14B8A6]">{job.progress_percent}%</span>
+              </div>
+              <div className="w-full h-2.5 rounded-full bg-[#F1F5F9]/15 overflow-hidden">
+                <div className="h-full bg-[#14B8A6] transition-all duration-300" style={{ width: `${job.progress_percent}%` }} />
+              </div>
+              <p className="text-xs text-[#F1F5F9]/75">{job.step_label}</p>
+            </div>
+          )}
+          {job?.status === "FAILED" && <p className="text-xs text-red-500">It didn&apos;t work: {job.error_message || "unknown error"}. Check your knowledge, then try again.</p>}
+
+          {revealedKey && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-3">
+              <div className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-500" /> Your API key: copy it now
+              </div>
+              <p className="text-xs text-[#F1F5F9]/75">It&apos;s shown only once. Keep it on your server, never in website code.</p>
+              <div className="rounded-lg bg-black/40 border border-[#F1F5F9]/15 p-3 font-mono text-xs break-all text-[#F1F5F9]">{revealedKey}</div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CopyBtn value={revealedKey} label="Copy key" />
+                <label className="flex items-center gap-2 text-xs text-[#F1F5F9]/85 cursor-pointer">
+                  <input type="checkbox" checked={keySaved} onChange={(e) => setKeySaved(e.target.checked)} className="accent-[#14B8A6] w-4 h-4" />
+                  I&apos;ve saved it
+                </label>
               </div>
             </div>
+          )}
 
-            {/* Additional Custom Requests (#23) */}
-            <div className="lg:col-span-5 p-6 rounded-3xl glass-panel border border-[#F1F5F9]/15 space-y-4">
-              <h3 className="text-base font-bold text-[#F1F5F9]">
-                Request Custom AI Functionality
-              </h3>
-              <p className="text-xs text-[#F1F5F9]/75">
-                Need custom fine-tuning, bespoke database connectors, or dedicated enterprise SLAs? Submit a request directly to the Via Codos engineering team.
-              </p>
-              <input
-                type="text"
-                value={reqTitle}
-                onChange={(e) => setReqTitle(e.target.value)}
-                placeholder="Request title (e.g., Custom SAP ERP Connector)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9]"
-              />
-              <textarea
-                rows={4}
-                value={reqDetails}
-                onChange={(e) => setReqDetails(e.target.value)}
-                placeholder="Describe your custom model or integration requirements..."
-                className="w-full p-3 rounded-xl bg-black/40 border border-[#F1F5F9]/15 text-xs text-[#F1F5F9]"
-              />
+          {ready && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 text-emerald-500 font-bold text-sm">
+                <CheckCircle2 className="w-5 h-5" /> {built ? "Your model is ready" : "You can already chat with it"}
+              </div>
+              <div className="text-sm font-bold text-[#F1F5F9]">{built ? "3. Use it" : "Or use it right now"}</div>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <Btn disabled={mustSaveKey} onClick={() => go({ name: "model", modelId, tab: "chat" })}>
+                  <MessageSquare className="w-4 h-4" /> Chat with it
+                </Btn>
+                <Btn variant="secondary" disabled={mustSaveKey} onClick={() => go({ name: "model", modelId, tab: "api" })}>
+                  <Code2 className="w-4 h-4" /> Use the API
+                </Btn>
+              </div>
+              {mustSaveKey && <p className="text-[11px] text-[#F1F5F9]/60">Tick &quot;I&apos;ve saved it&quot; first.</p>}
+              {built && (
+                <Btn variant="ghost" size="sm" className="w-full" onClick={generate} loading={starting}>
+                  Added new knowledge? Generate again
+                </Btn>
+              )}
+            </div>
+          )}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+// ====================================================================== 3. my model: chat + API keys
+function ModelScreen({
+  modelId,
+  initialTab,
+  baseOf,
+  go,
+  onError,
+}: {
+  modelId: string;
+  initialTab: "chat" | "api";
+  baseOf: (id: string) => CatalogModel | undefined;
+  go: (s: Screen) => void;
+  onError: (m: string) => void;
+}) {
+  const { model, sources, keys, reload } = useModel(modelId, onError);
+  const [tab, setTab] = useState<"chat" | "api">(initialTab);
+
+  if (!model) return <Loading />;
+
+  return (
+    <div className="space-y-6">
+      <Panel className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <span className="w-12 h-12 rounded-2xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center shrink-0">
+            <Bot className="w-6 h-6" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl font-bold text-[#F1F5F9] break-all">{model.name}</h1>
+              <StatusBadge status={model.status} />
+            </div>
+            <div className="text-xs text-[#F1F5F9]/65 mt-0.5">
+              {baseOf(model.base_model_id)?.name || model.industry || "General AI"} · {sources.length} knowledge source{sources.length === 1 ? "" : "s"}
+            </div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex gap-1 p-1 rounded-xl border border-[#F1F5F9]/12">
+            {(
+              [
+                ["chat", "Chat", MessageSquare],
+                ["api", "API keys & code", Code2],
+              ] as const
+            ).map(([id, label, Icon]) => (
               <button
-                onClick={async () => {
-                  if (!reqTitle.trim() || !reqDetails.trim()) return;
-                  await skybeakApi.submitCustomRequest({
-                    configured_model_id: activeModel?.id,
-                    title: reqTitle,
-                    details: reqDetails,
-                  });
-                  setReqTitle("");
-                  setReqDetails("");
-                  setReqSubmitted(true);
-                  setTimeout(() => setReqSubmitted(false), 3000);
-                }}
-                className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
+                key={id}
+                onClick={() => setTab(id)}
+                className={cx(
+                  "px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer",
+                  tab === id ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A]" : "text-[#F1F5F9]/70 hover:text-[#14B8A6]"
+                )}
               >
-                {reqSubmitted ? "✓ Request Submitted!" : "Submit Custom Request"}
+                <Icon className="w-3.5 h-3.5" /> {label}
               </button>
+            ))}
+          </div>
+          <Btn size="sm" variant="secondary" onClick={() => go({ name: "build", modelId })}>
+            <PlusCircle className="w-3.5 h-3.5" /> Knowledge & generate
+          </Btn>
+        </div>
+      </Panel>
+
+      {model.status !== "READY" && (
+        <div className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-[#F1F5F9]/85 flex flex-wrap items-center justify-between gap-2">
+          <span>This model isn&apos;t generated yet, so it doesn&apos;t use your knowledge. Generate it to get the best answers.</span>
+          <Btn size="sm" onClick={() => go({ name: "build", modelId })}>
+            Generate now
+          </Btn>
+        </div>
+      )}
+
+      {tab === "chat" ? (
+        <ChatPanel model={model} hasSources={sources.length > 0} onError={onError} />
+      ) : (
+        <ApiPanel model={model} keys={keys} reload={reload} onError={onError} />
+      )}
+    </div>
+  );
+}
+
+function ChatPanel({ model, hasSources, onError }: { model: ConfiguredModelItem; hasSources: boolean; onError: (m: string) => void }) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [useRag, setUseRag] = useState(true);
+  const [typing, setTyping] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let alive = true;
+    skybeakApi
+      .getChatHistory(model.id)
+      .then((h: { id: string; role: "user" | "assistant"; content: string; sources_used?: string[]; latency_ms?: number }[]) => {
+        if (alive) setMessages(h.map((m) => ({ id: m.id, role: m.role, content: m.content, sources: m.sources_used || [], latencyMs: m.latency_ms })));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [model.id]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [messages, typing]);
+
+  const send = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || typing) return;
+    setInput("");
+    setMessages((p) => [...p, { id: `u-${Date.now()}`, role: "user", content: text }]);
+    setTyping(true);
+    try {
+      const r = await skybeakApi.chat(model.id, { message: text, use_rag: useRag });
+      setMessages((p) => [...p, { id: `a-${Date.now()}`, role: "assistant", content: r.reply, sources: r.sources_used, latencyMs: r.latency_ms }]);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "The model didn't answer");
+    } finally {
+      setTyping(false);
+    }
+  };
+
+  return (
+    <Panel className="flex flex-col min-h-[520px] max-h-[640px]">
+      <div className="px-5 py-3 border-b border-[#F1F5F9]/10 flex items-center justify-between gap-3 flex-wrap">
+        <span className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+          <MessageSquare className="w-4 h-4 text-[#14B8A6]" /> Chat
+        </span>
+        {hasSources && (
+          <label className="flex items-center gap-2 text-xs text-[#F1F5F9]/80 cursor-pointer">
+            <input type="checkbox" checked={useRag} onChange={(e) => setUseRag(e.target.checked)} className="accent-[#14B8A6] w-4 h-4" />
+            Answer from my documents &amp; database
+          </label>
+        )}
+      </div>
+      <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        {messages.length === 0 && (
+          <div className="text-center text-sm text-[#F1F5F9]/60 py-12">Ask anything.{hasSources ? " It uses your documents and database to answer." : ""}</div>
+        )}
+        {messages.map((m) => (
+          <div key={m.id} className={cx("flex items-start gap-3", m.role === "user" && "flex-row-reverse")}>
+            <div className="w-8 h-8 rounded-xl bg-[#14B8A6]/15 text-[#14B8A6] flex items-center justify-center shrink-0">
+              {m.role === "user" ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
+            </div>
+            <div className="max-w-[80%] p-3.5 rounded-2xl bg-black/40 border border-[#F1F5F9]/12 space-y-2">
+              <div className="text-sm whitespace-pre-line text-[#F1F5F9] leading-relaxed">{m.content}</div>
+              {m.role === "assistant" && ((m.sources && m.sources.length > 0) || m.latencyMs !== undefined) && (
+                <div className="text-[11px] text-[#14B8A6] flex flex-wrap gap-3 pt-1 border-t border-[#F1F5F9]/10">
+                  {m.latencyMs !== undefined && <span>{m.latencyMs} ms</span>}
+                  {m.sources && m.sources.length > 0 && <span>From: {m.sources.join(", ")}</span>}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+        {typing && (
+          <div className="text-xs text-[#14B8A6] flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking…
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+      <form onSubmit={send} className="p-4 border-t border-[#F1F5F9]/10 flex gap-3">
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={`Ask ${model.name}…`} className={cx(inputCls, "flex-1")} />
+        <Btn type="submit" disabled={!input.trim() || typing}>
+          Send <Send className="w-4 h-4" />
+        </Btn>
+      </form>
+    </Panel>
+  );
+}
+
+function ApiPanel({
+  model,
+  keys,
+  reload,
+  onError,
+}: {
+  model: ConfiguredModelItem;
+  keys: ApiKeyItem[];
+  reload: () => Promise<void>;
+  onError: (m: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<ApiKeyItem | null>(null);
+
+  const create = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const r = await skybeakApi.createApiKey(model.id, name.trim() || "My app");
+      setNewKey(r.api_key);
+      setName("");
+      await reload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not create the key");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async () => {
+    if (!revoking) return;
+    try {
+      await skybeakApi.revokeApiKey(model.id, revoking.id);
+      setRevoking(null);
+      await reload();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not revoke the key");
+    }
+  };
+
+  const curl = `curl -X POST ${skybeakApi.baseUrl}/skybeak/external/chat \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"message": "What are your opening hours?", "use_rag": true}'`;
+
+  return (
+    <div className="grid lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-7 space-y-4">
+        <Panel className="p-5 space-y-4">
+          <div className="text-sm font-bold text-[#F1F5F9] flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[#14B8A6]" /> Get a new API key
+          </div>
+          <form onSubmit={create} className="flex gap-2">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name it, e.g. Mobile app" className={cx(inputCls, "flex-1")} />
+            <Btn type="submit" loading={busy}>
+              Generate key
+            </Btn>
+          </form>
+          {newKey && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2">
+              <div className="text-xs font-bold text-[#F1F5F9]">Copy it now: it&apos;s shown only once.</div>
+              <div className="rounded-lg bg-black/40 border border-[#F1F5F9]/15 p-3 font-mono text-xs break-all text-[#F1F5F9]">{newKey}</div>
+              <div className="flex justify-between items-center">
+                <CopyBtn value={newKey} label="Copy key" />
+                <Btn size="sm" variant="ghost" onClick={() => setNewKey(null)}>
+                  Done
+                </Btn>
+              </div>
+            </div>
+          )}
+        </Panel>
+
+        <Panel>
+          <div className="px-5 py-3 border-b border-[#F1F5F9]/10 text-sm font-bold text-[#F1F5F9]">Key history ({keys.length})</div>
+          {keys.length === 0 ? (
+            <div className="p-5 text-xs text-[#F1F5F9]/65">No keys yet. Generating the model gives you the first one.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wider text-[#F1F5F9]/60 border-b border-[#F1F5F9]/10">
+                    <th className="px-5 py-2.5 font-bold">Name</th>
+                    <th className="px-5 py-2.5 font-bold">Created</th>
+                    <th className="px-5 py-2.5 font-bold">Last used</th>
+                    <th className="px-5 py-2.5 font-bold">Status</th>
+                    <th className="px-5 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1F5F9]/10">
+                  {keys.map((k) => (
+                    <tr key={k.id} className={k.is_active ? "" : "opacity-60"}>
+                      <td className="px-5 py-3">
+                        <div className="font-bold text-[#F1F5F9]">{k.name}</div>
+                        <div className="font-mono text-[11px] text-[#F1F5F9]/60">{k.key_prefix}••••••••</div>
+                      </td>
+                      <td className="px-5 py-3 text-xs text-[#F1F5F9]/75 whitespace-nowrap">{when(k.created_at)}</td>
+                      <td className="px-5 py-3 text-xs text-[#F1F5F9]/75 whitespace-nowrap">{when(k.last_used_at)}</td>
+                      <td className="px-5 py-3 whitespace-nowrap">
+                        <span className={cx("text-xs font-bold", k.is_active ? "text-emerald-500" : "text-red-500")}>{k.is_active ? "Active" : "Revoked"}</span>
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {k.is_active && (
+                          <Btn size="sm" variant="danger" onClick={() => setRevoking(k)}>
+                            Revoke
+                          </Btn>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      <div className="lg:col-span-5 space-y-4">
+        <Panel className="p-5 space-y-3">
+          <div className="text-sm font-bold text-[#F1F5F9]">Call it from your app</div>
+          <p className="text-xs text-[#F1F5F9]/70">Send a message with your key. Use it from your server, never from website code.</p>
+          <div className="rounded-xl border border-[#F1F5F9]/12 bg-[#020617] overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-[#94A3B8]">curl</span>
+              <CopyBtn value={curl} />
+            </div>
+            <pre className="p-4 text-xs leading-relaxed overflow-x-auto text-[#E2E8F0] font-mono whitespace-pre">{curl}</pre>
+          </div>
+        </Panel>
+        <Panel className="p-5 space-y-3">
+          <div className="text-sm font-bold text-[#F1F5F9]">Download the knowledge base</div>
+          <p className="text-xs text-[#F1F5F9]/70">Everything the model learned from your documents and database, as one .jsonl file.</p>
+          <a
+            href={`${skybeakApi.baseUrl}/skybeak/models/${model.id}/knowledge-base/export`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#F1F5F9]/15 text-xs font-bold text-[#F1F5F9] hover:border-[#14B8A6]/60 hover:text-[#14B8A6]"
+          >
+            <Download className="w-3.5 h-3.5" /> Download (.jsonl)
+          </a>
+        </Panel>
+      </div>
+
+      {revoking && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setRevoking(null)}>
+          <div
+            className="w-full max-w-md rounded-2xl glass-panel bg-[#0F172A] border border-[#F1F5F9]/15 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <h2 className="text-lg font-bold text-[#F1F5F9]">Revoke &quot;{revoking.name}&quot;?</h2>
+            <p className="text-sm text-[#F1F5F9]/75">Apps using this key stop working immediately. This can&apos;t be undone.</p>
+            <div className="flex justify-end gap-2">
+              <Btn variant="ghost" onClick={() => setRevoking(null)}>
+                Cancel
+              </Btn>
+              <Btn variant="danger" onClick={revoke}>
+                Yes, revoke
+              </Btn>
             </div>
           </div>
         </div>
       )}
     </div>
   );
-};
+}
+
+// ====================================================================== usage
+function UsageScreen({ models, onError }: { models: ConfiguredModelItem[]; onError: (m: string) => void }) {
+  const [stats, setStats] = useState<Awaited<ReturnType<typeof skybeakApi.getAnalytics>> | null>(null);
+  const [title, setTitle] = useState("");
+  const [details, setDetails] = useState("");
+  const [modelId, setModelId] = useState("");
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    skybeakApi.getAnalytics().then(setStats);
+  }, []);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await skybeakApi.submitCustomRequest({ configured_model_id: modelId || undefined, title, details });
+      setTitle("");
+      setDetails("");
+      setSent(true);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not send the request");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-[#F1F5F9]">Usage</h1>
+        <p className="text-sm text-[#F1F5F9]/70 mt-1">How much your models were used, in chat here and through the API.</p>
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {(
+          [
+            ["All requests", stats?.total_requests],
+            ["From chat here", stats?.web_chat_requests],
+            ["From your apps (API)", stats?.external_api_requests],
+            ["Tokens used", stats?.total_tokens?.toLocaleString()],
+          ] as const
+        ).map(([label, value]) => (
+          <Panel key={label} className="p-5">
+            <div className="text-xs text-[#F1F5F9]/65">{label}</div>
+            <div className="text-2xl font-bold text-[#14B8A6] mt-1">{value ?? "…"}</div>
+          </Panel>
+        ))}
+      </div>
+      <p className="text-xs text-[#F1F5F9]/60">Average answer time: {stats ? `${stats.avg_latency_ms} ms` : "…"}</p>
+
+      <Panel className="p-6 space-y-4 max-w-2xl">
+        <div>
+          <h2 className="text-base font-bold text-[#F1F5F9]">Need something custom?</h2>
+          <p className="text-xs text-[#F1F5F9]/70 mt-1">Special training, a connector for your system, or a dedicated setup. Tell the Via Codos team.</p>
+        </div>
+        {sent ? (
+          <div className="p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-sm text-[#F1F5F9] flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500" /> Request sent. The team will contact you.
+            </span>
+            <button onClick={() => setSent(false)} className="text-xs underline cursor-pointer">
+              Send another
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What do you need? e.g. Connect our SAP system" className={inputCls} required />
+            <textarea rows={4} value={details} onChange={(e) => setDetails(e.target.value)} placeholder="A few details" className={inputCls} required />
+            {models.length > 0 && (
+              <select value={modelId} onChange={(e) => setModelId(e.target.value)} className={cx(inputCls, "bg-[#0F172A]")}>
+                <option className="bg-[#0B1120] text-slate-100" value="">
+                  Not about one model
+                </option>
+                {models.map((m) => (
+                  <option className="bg-[#0B1120] text-slate-100" key={m.id} value={m.id}>
+                    About: {m.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Btn type="submit" loading={busy}>
+              Send request
+            </Btn>
+          </form>
+        )}
+      </Panel>
+    </div>
+  );
+}

@@ -21,7 +21,7 @@ import {
 } from "./ui";
 import type { TuView } from "./ThumbsUpEmailWorkspace";
 
-export function KeysView({ go }: { go: (v: TuView) => void }) {
+export function KeysView({ go, product }: { go: (v: TuView) => void; product?: "email" | "drive" | "sheets" }) {
   const toast = useToast();
   const keys = useTuData<{ data: TuKey[] }>("/dashboard/keys");
   const [creating, setCreating] = useState(false);
@@ -118,6 +118,7 @@ export function KeysView({ go }: { go: (v: TuView) => void }) {
       )}
 
       <CreateKeyModal
+        product={product}
         open={creating}
         onClose={() => setCreating(false)}
         onCreated={() => keys.reload()}
@@ -154,11 +155,13 @@ export function KeysView({ go }: { go: (v: TuView) => void }) {
 }
 
 function CreateKeyModal({
+  product,
   open,
   onClose,
   onCreated,
   onDocs,
 }: {
+  product?: "email" | "drive" | "sheets";
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
@@ -195,6 +198,7 @@ function CreateKeyModal({
           name: name || (kind === "secret" ? "My server" : "My website"),
           kind,
           allowed_origins: origins.split(/[\s,]+/).filter(Boolean),
+          ...(product ? { product } : {}),
         },
       });
       setCreated(res.data);
