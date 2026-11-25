@@ -49,6 +49,9 @@ class ApiKey(Base):
     # Secret keys are NEVER stored in plain text — they are shown once at creation.
     public_value: Mapped[str | None] = mapped_column(String(80), nullable=True)
     allowed_origins: Mapped[list] = mapped_column(JSON, default=list)
+    # Which ThumbsUp service the key was made for (email | drive | sheets). Keys work for every
+    # service of the account; this is the label people see in "My API keys".
+    product: Mapped[str | None] = mapped_column(String(20), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -412,3 +415,39 @@ class SheetMigration(Base):
     source: Mapped[str] = mapped_column(String(20))  # sql | html | js | json | csv | dashboard | api
     changes: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ======================================================================
+# Billing (DEMO until a payment gateway is connected: no card data, no money taken)
+# ======================================================================
+class BillingSubscription(Base):
+    """The plan an account has for one service. No row = the Free plan."""
+
+    __tablename__ = "billing_subscriptions"
+    __table_args__ = (UniqueConstraint("user_id", "product", name="uq_user_product_plan"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("sub"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product: Mapped[str] = mapped_column(String(20))  # email | drive | sheets
+    plan: Mapped[str] = mapped_column(String(20))  # free | starter | pro
+    price_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    status: Mapped[str] = mapped_column(String(20), default="active")
+    renews_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BillingPayment(Base):
+    __tablename__ = "billing_payments"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("pay"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    product: Mapped[str] = mapped_column(String(20))
+    plan: Mapped[str] = mapped_column(String(20))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    status: Mapped[str] = mapped_column(String(20), default="paid")  # paid | failed | refunded
+    method: Mapped[str] = mapped_column(String(20), default="demo")  # demo until a real gateway is added
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

@@ -1,3 +1,5 @@
+import ipaddress
+import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -19,11 +21,29 @@ class KeyCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     kind: str = Field(pattern="^(secret|public)$")
     allowed_origins: list[str] = Field(default_factory=list, max_length=20)
+    product: str | None = Field(default=None, pattern="^(email|drive|sheets)$")
 
 
 class KeyUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     allowed_origins: list[str] | None = Field(default=None, max_length=20)
+
+
+_LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+
+
+def _valid_host(host: str) -> bool:
+    """A real website host: a domain with a dot (shop.com), localhost, or an IP address."""
+    host = host.lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    labels = host.split(".")
+    return len(labels) >= 2 and len(host) <= 253 and all(_LABEL.match(x) for x in labels) and not labels[-1].isdigit()
 
 
 def normalize_origins(origins: list[str]) -> list[str]:
@@ -34,10 +54,14 @@ def normalize_origins(origins: list[str]) -> list[str]:
             continue
         if "://" not in raw:
             raw = "https://" + raw
-        p = urlparse(raw)
-        if p.scheme not in ("http", "https") or not p.hostname:
+        try:
+            p = urlparse(raw)
+            port = p.port
+        except ValueError:
+            p, port = None, None
+        if not p or p.scheme not in ("http", "https") or not _valid_host(p.hostname or ""):
             raise ApiError(422, "invalid_origin", f"'{raw}' is not a website address. Example: https://mysite.com")
-        origin = f"{p.scheme}://{p.hostname.lower()}" + (f":{p.port}" if p.port else "")
+        origin = f"{p.scheme}://{p.hostname.lower()}" + (f":{port}" if port else "")
         if origin not in out:
             out.append(origin)
     return out
@@ -51,17 +75,21 @@ def key_view(k: ApiKey, full_key: str | None = None) -> dict:
         "prefix": k.prefix,
         "key": full_key or (k.public_value if k.kind == "public" else None),
         "allowed_origins": k.allowed_origins or [],
+        "product": k.product,
         "last_used_at": k.last_used_at,
         "created_at": k.created_at,
         "revoked": k.revoked_at is not None,
+        "revoked_at": k.revoked_at,
     }
 
 
 @router.get("")
-def list_keys(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    keys = db.scalars(
-        select(ApiKey).where(ApiKey.user_id == user.id, ApiKey.revoked_at.is_(None)).order_by(ApiKey.created_at.desc())
-    ).all()
+def list_keys(include_revoked: bool = False, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Active keys; with include_revoked=true the full history (revoked keys never show their value)."""
+    q = select(ApiKey).where(ApiKey.user_id == user.id)
+    if not include_revoked:
+        q = q.where(ApiKey.revoked_at.is_(None))
+    keys = db.scalars(q.order_by(ApiKey.created_at.desc()).limit(500)).all()
     return {"data": [key_view(k) for k in keys]}
 
 
@@ -84,6 +112,7 @@ def create_key(body: KeyCreate, user: User = Depends(get_current_user), db: Sess
         key_hash=hash_api_key(raw),
         public_value=raw if body.kind == "public" else None,
         allowed_origins=origins if body.kind == "public" else [],
+        product=body.product,
     )
     db.add(key)
     db.commit()

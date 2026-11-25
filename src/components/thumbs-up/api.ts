@@ -70,6 +70,45 @@ export interface TuKey {
   last_used_at: string | null;
   created_at: string;
   revoked: boolean;
+  revoked_at?: string | null;
+  product?: "email" | "drive" | "sheets" | null;
+}
+
+export type TuProduct = "email" | "drive" | "sheets";
+export type TuPlanId = "free" | "starter" | "pro";
+
+export interface TuPlan {
+  id: TuPlanId;
+  name: string;
+  price_cents: number;
+  currency: string;
+  features: string[];
+}
+
+export interface TuSubscription {
+  product: TuProduct;
+  plan: TuPlanId;
+  price_cents: number;
+  currency: string;
+  status: string;
+  renews_at: string | null;
+}
+
+export interface TuPayment {
+  id: string;
+  product: TuProduct;
+  plan: TuPlanId;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  method: string;
+  description: string;
+  created_at: string;
+}
+
+export function money(cents: number, currency = "USD"): string {
+  const sign = currency === "USD" ? "$" : currency + " ";
+  return cents % 100 === 0 ? `${sign}${cents / 100}` : `${sign}${(cents / 100).toFixed(2)}`;
 }
 
 export interface TuTemplate {
