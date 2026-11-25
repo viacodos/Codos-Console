@@ -42,6 +42,7 @@ import {
   Mail,
   ShieldCheck,
   Square,
+  UploadCloud,
 } from "lucide-react";
 import { speakWithPersona, stopPersonaSpeech, useGoogleAuth } from "./hooks";
 import {
@@ -244,8 +245,8 @@ export const MetricsOverview: React.FC = () => {
                   overageMinutes > 0
                     ? "danger"
                     : usagePct >= 80
-                    ? "warning"
-                    : "success"
+                      ? "warning"
+                      : "success"
                 }
               >
                 {planCfg.label} (${planCfg.monthlyPrice}/mo)
@@ -311,8 +312,8 @@ export const MetricsOverview: React.FC = () => {
               overageMinutes > 0
                 ? "bg-rose-500"
                 : usagePct >= 80
-                ? "bg-amber-400"
-                : "bg-gradient-to-r from-[#14B8A6] to-[#2DD4BF]"
+                  ? "bg-amber-400"
+                  : "bg-gradient-to-r from-[#14B8A6] to-[#2DD4BF]"
             )}
             style={{ width: `${Math.max(usagePct, totalCalls > 0 ? 2 : 0)}%` }}
           />
@@ -347,32 +348,26 @@ const WAVEFORM_BARS = [
   88, 52, 38, 68, 92, 58, 46, 74, 62, 80, 49, 36, 70, 84, 54, 42, 65,
 ];
 
-export const CallDetailModal: React.FC<CallDetailModalProps> = ({
-  call,
-  onClose,
-}) => {
+const CallDetailModalContent: React.FC<{
+  call: CallLogItem;
+  onClose: () => void;
+}> = ({ call, onClose }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
-    setIsPlaying(false);
-    setProgress(0);
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
     return () => {
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
       }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
     };
-  }, [call]);
+  }, []);
 
   useEffect(() => {
     if (audioRef.current) {
@@ -403,8 +398,6 @@ export const CallDetailModal: React.FC<CallDetailModalProps> = ({
     }, 200);
     return () => clearInterval(interval);
   }, [isPlaying, playbackSpeed]);
-
-  if (!call) return null;
 
   const toggleAudioPlayback = () => {
     if (isPlaying) {
@@ -460,7 +453,7 @@ export const CallDetailModal: React.FC<CallDetailModalProps> = ({
 
   return (
     <Modal
-      isOpen={!!call}
+      isOpen={true}
       onClose={onClose}
       title={`Call Recording & Transcript — ${call.callerName}`}
       className="max-w-2xl"
@@ -491,8 +484,8 @@ export const CallDetailModal: React.FC<CallDetailModalProps> = ({
                 call.sentiment === "positive"
                   ? "success"
                   : call.sentiment === "urgent"
-                  ? "warning"
-                  : "default"
+                    ? "warning"
+                    : "default"
               }
             >
               Sentiment: {call.sentiment}
@@ -611,6 +604,14 @@ export const CallDetailModal: React.FC<CallDetailModalProps> = ({
   );
 };
 
+export const CallDetailModal: React.FC<CallDetailModalProps> = ({
+  call,
+  onClose,
+}) => {
+  if (!call) return null;
+  return <CallDetailModalContent key={call.id} call={call} onClose={onClose} />;
+};
+
 interface CallLogsTableProps {
   limit?: number;
   onViewAll?: () => void;
@@ -680,11 +681,10 @@ export const CallLogsTable: React.FC<CallLogsTableProps> = ({
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${
-                    statusFilter === st
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${statusFilter === st
                       ? "bg-[#14B8A6] text-[#0F172A]"
                       : "text-slate-400 hover:text-white"
-                  }`}
+                    }`}
                 >
                   {st}
                 </button>
@@ -859,11 +859,10 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                   <button
                     key={st}
                     onClick={() => setStatusFilter(st)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${
-                      statusFilter === st
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold capitalize transition cursor-pointer ${statusFilter === st
                         ? "bg-[#14B8A6] text-[#0F172A]"
                         : "text-slate-400 hover:text-white"
-                    }`}
+                      }`}
                   >
                     {st}
                   </button>
@@ -926,8 +925,8 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
                       apt.status === "confirmed"
                         ? "success"
                         : apt.status === "rescheduled"
-                        ? "warning"
-                        : "default"
+                          ? "warning"
+                          : "default"
                     }
                   >
                     {apt.status}
@@ -1050,6 +1049,7 @@ export const AgentSettingsView: React.FC = () => {
   const {
     user,
     vapiSyncStatus,
+    publishToVapi,
     setAdminVoicePersona,
     setAdminLlmModel,
     addAdminService,
@@ -1068,6 +1068,7 @@ export const AgentSettingsView: React.FC = () => {
     CARRIER_FORWARDING_CODES[0].id
   );
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [isPublishingVapi, setIsPublishingVapi] = useState(false);
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(
     null
   );
@@ -1082,19 +1083,20 @@ export const AgentSettingsView: React.FC = () => {
     isConnecting: isConnectingGoogle,
     authError: googleAuthError,
   } = useGoogleAuth();
-  const [gcalBanner, setGcalBanner] = useState<string | null>(null);
+  const [gcalBanner, setGcalBanner] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const result = new URLSearchParams(window.location.search).get("gcal");
+    if (!result) return null;
+    return result === "connected"
+      ? "Google Calendar connected. Your AI will now book into your calendar."
+      : "Google Calendar connection failed. Please try again.";
+  });
 
-  // Show result after Google redirects back to /console?gcal=connected|error
+  // Clean Google OAuth query params from the URL after reading initial banner state
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const result = params.get("gcal");
-    if (!result) return;
-    setGcalBanner(
-      result === "connected"
-        ? "Google Calendar connected. Your AI will now book into your calendar."
-        : "Google Calendar connection failed. Please try again."
-    );
+    if (!params.get("gcal")) return;
     params.delete("gcal");
     params.delete("agentId");
     const qs = params.toString();
@@ -1141,6 +1143,17 @@ export const AgentSettingsView: React.FC = () => {
     CARRIER_FORWARDING_CODES.find((c) => c.id === selectedCarrier) ||
     CARRIER_FORWARDING_CODES[0];
   const cleanPhone = user.virtualPhoneNumber.replace(/\D/g, "");
+
+  const cleanDeptTarget = deptPhone.replace(/\D/g, "");
+  const cleanVirtualPhone = (user.virtualPhoneNumber || "").replace(/\D/g, "");
+  const cleanForwardingPhone = (user.forwardingNumber || "").replace(/\D/g, "");
+  const phoneTail = (s: string) => s.slice(-Math.min(9, s.length));
+  const isDeptPhoneLoop =
+    cleanDeptTarget.length >= 7 &&
+    ((cleanVirtualPhone.length >= 7 &&
+      phoneTail(cleanDeptTarget) === phoneTail(cleanVirtualPhone)) ||
+      (cleanForwardingPhone.length >= 7 &&
+        phoneTail(cleanDeptTarget) === phoneTail(cleanForwardingPhone)));
 
   const showSaved = (msg: string) => {
     setSavedBanner(msg);
@@ -1232,8 +1245,7 @@ export const AgentSettingsView: React.FC = () => {
         keypadDigit: cleanDigit,
       });
       showSaved(
-        `Updated transfer line "${deptName}"${
-          cleanDigit ? ` (Press ${cleanDigit})` : ""
+        `Updated transfer line "${deptName}"${cleanDigit ? ` (Press ${cleanDigit})` : ""
         }.`
       );
     } else {
@@ -1245,8 +1257,7 @@ export const AgentSettingsView: React.FC = () => {
         keypadDigit: cleanDigit,
       });
       showSaved(
-        `Added transfer line "${deptName}"${
-          cleanDigit ? ` (Press ${cleanDigit})` : ""
+        `Added transfer line "${deptName}"${cleanDigit ? ` (Press ${cleanDigit})` : ""
         }.`
       );
     }
@@ -1293,6 +1304,64 @@ export const AgentSettingsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-lg bg-[#14B8A6]/15 text-[#14B8A6]">
+            <UploadCloud className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-white">
+                Vapi Cloud Deployment Status
+              </span>
+              <Badge
+                variant={
+                  vapiSyncStatus === "synced"
+                    ? "success"
+                    : vapiSyncStatus === "failed"
+                      ? "warning"
+                      : "default"
+                }
+              >
+                {vapiSyncStatus === "syncing"
+                  ? "Publishing..."
+                  : vapiSyncStatus === "synced"
+                    ? "Published & Live on Vapi"
+                    : "Draft (Click Publish to Push)"}
+              </Badge>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Assistant ID:{" "}
+              <code className="text-[#14B8A6] font-mono">
+                {user.id}
+              </code>{" "}
+              • Recompiles prompt, DTMF keypad menu, operating hours, and booking tools directly into Vapi.
+            </p>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          isLoading={isPublishingVapi}
+          onClick={async () => {
+            setIsPublishingVapi(true);
+            const res = await publishToVapi();
+            setIsPublishingVapi(false);
+            showSaved(
+              res.success
+                ? `Published to Vapi! Live calls will now use this updated configuration.`
+                : `Vapi Sync: ${res.message}`
+            );
+          }}
+          className="shrink-0 border-[#14B8A6]/40 text-[#14B8A6] hover:bg-[#14B8A6]/10"
+        >
+          <UploadCloud className="w-3.5 h-3.5" />
+          <span>Publish Changes to Vapi</span>
+        </Button>
+      </div>
+
       {vapiSyncStatus !== "idle" && (
         <div
           className={cn(
@@ -1300,31 +1369,31 @@ export const AgentSettingsView: React.FC = () => {
             vapiSyncStatus === "syncing"
               ? "bg-slate-900/80 border-slate-700 text-slate-300"
               : vapiSyncStatus === "synced"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-              : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
           )}
         >
           <span>
             {vapiSyncStatus === "syncing"
               ? "Syncing latest changes to Vapi..."
               : vapiSyncStatus === "synced"
-              ? "Synced to Vapi — your live AI assistant has the latest changes."
-              : "Saved to DB (Vapi sync offline — assistant may not exist on Vapi)."}
+                ? "Synced to Vapi — your live AI assistant has the latest changes."
+                : "Saved to DB (Vapi sync offline — assistant may not exist on Vapi)."}
           </span>
           <Badge
             variant={
               vapiSyncStatus === "synced"
                 ? "success"
                 : vapiSyncStatus === "failed"
-                ? "warning"
-                : "default"
+                  ? "warning"
+                  : "default"
             }
           >
             {vapiSyncStatus === "syncing"
               ? "Syncing"
               : vapiSyncStatus === "synced"
-              ? "Synced to Vapi"
-              : "DB Only"}
+                ? "Synced to Vapi"
+                : "DB Only"}
           </Badge>
         </div>
       )}
@@ -1357,11 +1426,10 @@ export const AgentSettingsView: React.FC = () => {
                     `Switched active voice persona to ${persona.name} (${persona.accent}).`
                   );
                 }}
-                className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-2 ${
-                  isSelected
+                className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between gap-2 ${isSelected
                     ? "bg-[#14B8A6]/20 border-[#14B8A6]"
                     : "bg-slate-950/60 border-slate-800 hover:border-slate-700"
-                }`}
+                  }`}
               >
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -1769,8 +1837,7 @@ export const AgentSettingsView: React.FC = () => {
                         isClosed: !e.target.checked,
                       });
                       showSaved(
-                        `${h.day} marked ${
-                          e.target.checked ? "open" : "closed"
+                        `${h.day} marked ${e.target.checked ? "open" : "closed"
                         } in live AI schedule.`
                       );
                     }}
@@ -1922,6 +1989,13 @@ export const AgentSettingsView: React.FC = () => {
             onChange={(e) => setDeptDesc(e.target.value)}
             required
           />
+          {isDeptPhoneLoop && (
+            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
+              ⚠️ Loop Warning: This number matches your AI line or forwarded
+              office number. Use a direct staff mobile or secondary line so
+              transferred calls don&apos;t bounce back to the AI.
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
@@ -2118,6 +2192,7 @@ export const AdminPortal: React.FC = () => {
     selectAgent,
     toggleAgentActive,
     simulateIncomingCall,
+    publishToVapi,
     switchDemoTenant,
     logout,
   } = useAdminStore();
@@ -2126,6 +2201,7 @@ export const AdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminTabType>("overview");
   const [copied, setCopied] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [isPublishingHeader, setIsPublishingHeader] = useState(false);
   const [liveCallToast, setLiveCallToast] = useState<string | null>(null);
 
   if (activeView === "login" || !isAuthenticated || !user) {
@@ -2136,6 +2212,22 @@ export const AdminPortal: React.FC = () => {
     navigator.clipboard.writeText(user.virtualPhoneNumber);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handlePublishToVapi = async () => {
+    setIsPublishingHeader(true);
+    setLiveCallToast("Publishing latest prompt, hours & tools to Vapi cloud...");
+    const res = await publishToVapi();
+    setIsPublishingHeader(false);
+    if (res.success) {
+      setLiveCallToast(
+        res.message || "Published to Vapi! Live calls are now using this version."
+      );
+      setTimeout(() => setLiveCallToast(null), 4000);
+    } else {
+      setLiveCallToast(`Vapi Publish Error: ${res.message}`);
+      setTimeout(() => setLiveCallToast(null), 5000);
+    }
   };
 
   const handleSimulateCall = () => {
@@ -2159,20 +2251,20 @@ export const AdminPortal: React.FC = () => {
   const currentSelectValue = isRealAgentSelected
     ? user.id
     : user.id === "ag_demo_clinic" || user.businessName.toLowerCase().includes("dental")
-    ? "preset:clinic"
-    : "preset:salon";
+      ? "preset:clinic"
+      : "preset:salon";
 
   const navItems: {
     id: AdminTabType;
     label: string;
     icon: React.ElementType;
   }[] = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "calls", label: "Call Logs & Audio", icon: PhoneCall },
-    { id: "bookings", label: "Appointments", icon: CalendarCheck },
-    { id: "settings", label: "Agent Brain & Rules", icon: Settings },
-    { id: "telephony", label: "Phone & Call Divert", icon: PhoneForwarded },
-  ];
+      { id: "overview", label: "Overview", icon: LayoutDashboard },
+      { id: "calls", label: "Call Logs & Audio", icon: PhoneCall },
+      { id: "bookings", label: "Appointments", icon: CalendarCheck },
+      { id: "settings", label: "Agent Brain & Rules", icon: Settings },
+      { id: "telephony", label: "Phone & Call Divert", icon: PhoneForwarded },
+    ];
 
   return (
     <div className="space-y-6">
@@ -2251,15 +2343,15 @@ export const AdminPortal: React.FC = () => {
                   vapiSyncStatus === "synced"
                     ? "success"
                     : vapiSyncStatus === "failed"
-                    ? "warning"
-                    : "default"
+                      ? "warning"
+                      : "default"
                 }
               >
                 {vapiSyncStatus === "syncing"
-                  ? "Syncing to Vapi..."
+                  ? "Publishing to Vapi..."
                   : vapiSyncStatus === "synced"
-                  ? "Synced to Vapi"
-                  : "Saved to DB (Vapi sync offline)"}
+                    ? "Published to Vapi"
+                    : "Saved to DB (Vapi offline)"}
               </Badge>
             )}
             <button
@@ -2282,6 +2374,18 @@ export const AdminPortal: React.FC = () => {
               <Power className="w-3.5 h-3.5" />
               {user.agentActive ? "Agent Active (24/7)" : "Agent Paused"}
             </button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={handlePublishToVapi}
+              isLoading={isPublishingHeader}
+              className="border-[#14B8A6]/40 text-[#14B8A6] hover:bg-[#14B8A6]/10"
+              title="Recompile and push system prompt, services, and DTMF routing to Vapi"
+            >
+              <UploadCloud className="w-3.5 h-3.5" />
+              <span>Publish to Vapi</span>
+            </Button>
 
             <Button
               size="sm"

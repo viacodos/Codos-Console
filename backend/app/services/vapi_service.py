@@ -172,6 +172,18 @@ Business Timezone: {timezone}.
     return prompt
 
 
+def _phones_collide(phone_a: Optional[str], phone_b: Optional[str]) -> bool:
+    """Returns True if two phone strings refer to the same line (防止 call-forwarding loops)."""
+    digits_a = re.sub(r"\D", "", phone_a or "")
+    digits_b = re.sub(r"\D", "", phone_b or "")
+    if len(digits_a) < 7 or len(digits_b) < 7:
+        return False
+    if digits_a == digits_b:
+        return True
+    tail_len = min(9, len(digits_a), len(digits_b))
+    return digits_a[-tail_len:] == digits_b[-tail_len:]
+
+
 def build_vapi_assistant_dto(
     payload: dict[str, Any], server_webhook_url: Optional[str] = None
 ) -> dict[str, Any]:
@@ -181,13 +193,32 @@ def build_vapi_assistant_dto(
     timezone = payload.get("timezone", "America/New_York")
     services = payload.get("services") or []
     departments = payload.get("departments") or []
+    telephony_type = payload.get("telephonySetupType") or "new_dedicated_number"
+    forwarding_num = (
+        payload.get("forwardingNumber")
+        if telephony_type == "call_forwarding"
+        else None
+    )
+    virtual_num = payload.get("virtualPhoneNumber") or payload.get("selectedPhoneNumber")
 
     tools: list[dict[str, Any]] = []
 
     transfer_destinations = []
     keypad_menu_parts: list[str] = []
     for dept in departments:
-        e164 = normalize_e164(dept.get("phoneNumber", ""), timezone)
+        raw_dept_phone = dept.get("phoneNumber", "")
+        if _phones_collide(raw_dept_phone, forwarding_num) or _phones_collide(
+            raw_dept_phone, virtual_num
+        ):
+            logger.warning(
+                "Skipping transfer destination '%s' (%s) to prevent call-forwarding loop with %s/%s",
+                dept.get("name"),
+                raw_dept_phone,
+                forwarding_num,
+                virtual_num,
+            )
+            continue
+        e164 = normalize_e164(raw_dept_phone, timezone)
         digit = str(dept.get("keypadDigit") or "").strip()
         dept_name = dept.get("name", "our team")
         if digit:

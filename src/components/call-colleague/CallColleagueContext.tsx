@@ -132,6 +132,7 @@ export interface AdminStoreState {
   ) => void;
   rescheduleAppointment: (id: string, newDateTime: string) => void;
   simulateIncomingCall: () => void;
+  publishToVapi: (agentId?: string) => Promise<{ success: boolean; message: string; assistantId?: string }>;
   switchDemoTenant: (preset: "salon" | "clinic") => void;
 }
 
@@ -731,6 +732,53 @@ export const CallColleagueProvider: React.FC<{
         setCallLogs((prev) => [newCall, ...prev]);
         setAppointments((prev) => [newAppointment, ...prev]);
       })();
+    },
+
+    publishToVapi: async (agentId?: string) => {
+      const currentUser = user || DEFAULT_ADMIN_USER;
+      const targetId = agentId || currentUser.id;
+      setVapiSyncStatus("syncing");
+      try {
+        const res = await fetch(
+          `${API_BASE_URL}/agents/${encodeURIComponent(targetId)}/publish`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+          }
+        );
+        const data = (await res.json()) as {
+          published?: boolean;
+          message?: string;
+          assistantId?: string;
+          detail?: string;
+        };
+        if (res.ok && data.published) {
+          setVapiSyncStatus("synced");
+          return {
+            success: true,
+            message:
+              data.message ||
+              `Published to Vapi successfully (${data.assistantId}).`,
+            assistantId: data.assistantId,
+          };
+        } else {
+          setVapiSyncStatus("failed");
+          return {
+            success: false,
+            message: data.detail || data.message || "Failed to publish to Vapi.",
+            assistantId: data.assistantId,
+          };
+        }
+      } catch (err) {
+        setVapiSyncStatus("failed");
+        return {
+          success: false,
+          message:
+            err instanceof Error
+              ? err.message
+              : "Network error publishing to Vapi.",
+        };
+      }
     },
 
     switchDemoTenant: (preset) => {

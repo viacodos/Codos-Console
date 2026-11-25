@@ -608,9 +608,21 @@ export const Step2Services: React.FC = () => {
   );
 };
 
+function phonesCollide(a?: string | null, b?: string | null): boolean {
+  const digitsA = (a || "").replace(/\D/g, "");
+  const digitsB = (b || "").replace(/\D/g, "");
+  if (digitsA.length < 7 || digitsB.length < 7) return false;
+  if (digitsA === digitsB) return true;
+  const tailLen = Math.min(9, digitsA.length, digitsB.length);
+  return digitsA.slice(-tailLen) === digitsB.slice(-tailLen);
+}
+
 export const Step3Routing: React.FC = () => {
   const {
     departments,
+    forwardingNumber,
+    selectedPhoneNumber,
+    virtualPhoneNumber,
     addDepartment,
     updateDepartment,
     removeDepartment,
@@ -677,6 +689,18 @@ export const Step3Routing: React.FC = () => {
     Boolean((d.keypadDigit || "").trim())
   );
 
+  const draftCollidesWithForwarding =
+    phonesCollide(phoneNumber, forwardingNumber) ||
+    phonesCollide(phoneNumber, selectedPhoneNumber) ||
+    phonesCollide(phoneNumber, virtualPhoneNumber);
+
+  const loopingDepts = departments.filter(
+    (d) =>
+      phonesCollide(d.phoneNumber, forwardingNumber) ||
+      phonesCollide(d.phoneNumber, selectedPhoneNumber) ||
+      phonesCollide(d.phoneNumber, virtualPhoneNumber)
+  );
+
   return (
     <div className="space-y-6">
       <Card>
@@ -717,6 +741,23 @@ export const Step3Routing: React.FC = () => {
               ))}
             </div>
             <Badge variant="success">Vapi DTMF Active</Badge>
+          </div>
+        )}
+
+        {loopingDepts.length > 0 && (
+          <div className="mb-6 p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-rose-200 leading-relaxed">
+              <strong className="text-white block mb-0.5">
+                Call-Forwarding Loop Guard Triggered:
+              </strong>
+              Department{" "}
+              {loopingDepts.map((d) => `"${d.name}" (${d.phoneNumber})`).join(", ")}{" "}
+              uses the same phone number as your AI or Forwarded Office Line. If
+              your office line forwards all calls to the AI, transferring back to
+              that same number will loop back to the AI. Use a staff member&apos;s
+              direct mobile or secondary extension instead.
+            </div>
           </div>
         )}
 
@@ -764,6 +805,14 @@ export const Step3Routing: React.FC = () => {
                 <Plus className="w-4 h-4" /> Save Route
               </Button>
             </div>
+            {draftCollidesWithForwarding && (
+              <p className="text-xs text-amber-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                This number matches your forwarded office number or AI number —
+                use a direct staff mobile or secondary line to avoid a
+                forwarding loop.
+              </p>
+            )}
           </form>
         )}
 
@@ -826,10 +875,12 @@ export const Step3Routing: React.FC = () => {
         <div className="mt-6 p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-start gap-3">
           <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <p className="text-xs text-amber-200/80 leading-relaxed">
-            <strong>Warm Transfer & Fallback Logic:</strong> Before connecting
-            the caller, your AI colleague announces the caller&apos;s name and
-            reason for calling to your staff member. If the line is busy, the AI
-            takes a message and sends an instant SMS summary.
+            <strong>Warm Transfer & Loop-Prevention Rule:</strong> Enter direct
+            staff mobile numbers or internal desk extensions here. If you plan
+            to forward your main office phone number to the AI in Step 6,{" "}
+            <strong>do not</strong> enter that same forwarded office number as a
+            transfer target (otherwise the carrier will bounce transferred calls
+            back to the AI).
           </p>
         </div>
 
@@ -2018,6 +2069,41 @@ export const Step6CalendarAndPhone: React.FC = () => {
                   }))}
                 />
               </div>
+
+              {state.departments.some((d) =>
+                phonesCollide(d.phoneNumber, state.forwardingNumber)
+              ) && (
+                <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 text-xs text-rose-200">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="text-white block">
+                        Call-Forwarding Loop Detected with Step 3 Transfer Line!
+                      </strong>
+                      Your forwarded office number ({state.forwardingNumber}) is
+                      also listed as a Step 3 transfer destination (
+                      {state.departments
+                        .filter((d) =>
+                          phonesCollide(d.phoneNumber, state.forwardingNumber)
+                        )
+                        .map((d) => d.name)
+                        .join(", ")}
+                      ). Our backend Loop Guard will automatically skip that
+                      transfer line so calls don&apos;t loop — update Step 3 to
+                      use a direct staff mobile number instead.
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => state.setStep(3)}
+                    className="shrink-0"
+                  >
+                    Edit Step 3 Transfers
+                  </Button>
+                </div>
+              )}
 
               <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">

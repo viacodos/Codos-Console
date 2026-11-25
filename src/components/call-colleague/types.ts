@@ -162,6 +162,8 @@ export interface AdminUser {
   businessName: string;
   industry: IndustryType;
   virtualPhoneNumber: string;
+  forwardingNumber?: string;
+  telephonySetupType?: TelephonySetupType;
   agentActive: boolean;
   planTier: PlanTier;
   timezone: string;

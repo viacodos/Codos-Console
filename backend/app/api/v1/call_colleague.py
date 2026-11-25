@@ -479,6 +479,56 @@ async def update_agent(
     return {"tenant": serialized, "vapiSynced": vapi_synced}
 
 
+@router.post("/agents/{agent_id}/publish")
+async def publish_agent_to_vapi(agent_id: str, db: AsyncSession = Depends(get_db)):
+    """Recompiles prompt, operating hours, DTMF routing, and services, and publishes directly to Vapi."""
+    tenant = await _find_tenant(db, agent_id=agent_id)
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    serialized = _serialize_tenant(tenant)
+    webhook_url = f"{settings.APP_PUBLIC_URL.rstrip('/')}{settings.API_V1_STR}/webhooks/call-colleague"
+    assistant_dto = build_vapi_assistant_dto(serialized, webhook_url)
+    target_vapi_id = serialized.get("vapiAssistantId") or tenant.id
+
+    if not target_vapi_id or target_vapi_id.startswith("ag_demo_"):
+        if settings.VAPI_PRIVATE_API_KEY:
+            try:
+                created = await create_vapi_assistant(assistant_dto)
+                tenant.vapi_assistant_id = created["id"]
+                target_vapi_id = created["id"]
+                await db.commit()
+                vapi_synced = True
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Vapi creation failed: {exc}") from exc
+        else:
+            return {
+                "published": True,
+                "assistantId": target_vapi_id,
+                "businessName": tenant.business_name,
+                "timestamp": datetime.utcnow().isoformat(),
+                "mode": "demo_sandbox",
+                "message": f"Demo agent {tenant.business_name} recompiled and saved locally (VAPI_PRIVATE_API_KEY is not configured).",
+            }
+    else:
+        vapi_synced = await update_vapi_assistant(target_vapi_id, assistant_dto)
+
+    if not vapi_synced:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Vapi API rejected the update for assistant {target_vapi_id}. Please verify VAPI_PRIVATE_API_KEY in backend/.env.",
+        )
+
+    return {
+        "published": True,
+        "assistantId": target_vapi_id,
+        "businessName": tenant.business_name,
+        "timestamp": datetime.utcnow().isoformat(),
+        "mode": "vapi_live",
+        "message": f"Published {tenant.business_name} to Vapi successfully ({target_vapi_id}). Live calls are now using this published version.",
+    }
+
+
 @router.delete("/agents/{agent_id}")
 async def delete_agent(agent_id: str, db: AsyncSession = Depends(get_db)):
     tenant = await _find_tenant(db, agent_id=agent_id)
