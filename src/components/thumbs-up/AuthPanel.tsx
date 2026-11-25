@@ -5,8 +5,16 @@ import { Lock, Mail, ShieldCheck, Zap, Paperclip } from "lucide-react";
 import { tuFetch, TuUser } from "./api";
 import { Button, Card, Field, Input, Notice, errorText } from "./ui";
 
-export function AuthPanel({ onAuthed }: { onAuthed: (u: TuUser) => void }) {
-  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("register");
+export function AuthPanel({
+  onAuthed,
+  compact,
+  initialMode = "register",
+}: {
+  onAuthed: (u: TuUser) => void;
+  compact?: boolean;
+  initialMode?: "login" | "register";
+}) {
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(initialMode);
   const [code, setCode] = useState("");
   const [info, setInfo] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -42,7 +50,8 @@ export function AuthPanel({ onAuthed }: { onAuthed: (u: TuUser) => void }) {
   };
 
   return (
-    <div className="grid lg:grid-cols-2 gap-6 items-stretch">
+    <div className={compact ? "max-w-md mx-auto" : "grid lg:grid-cols-2 gap-6 items-stretch"}>
+      {!compact && (
       <Card className="p-8 flex flex-col justify-center">
         <div className="inline-flex items-center gap-2 text-[#14B8A6] text-xs font-bold mb-3">
           <Mail className="w-4 h-4" /> THUMBSUP EMAIL
@@ -72,6 +81,7 @@ export function AuthPanel({ onAuthed }: { onAuthed: (u: TuUser) => void }) {
           })}
         </ul>
       </Card>
+      )}
 
       <Card className="p-8">
         {(mode === "forgot" || mode === "reset") && (

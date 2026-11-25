@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # "development" (your laptop) | "production" (live server). "test" is only used by the automated tests.
     ENVIRONMENT: str = "development"
 
+    # Billing. "demo" = the console shows plans and records demo payments (no card, no money taken).
+    # "off" = checkout is disabled (use this in production until a real payment gateway is connected).
+    BILLING_MODE: str = "demo"
+
     # Public URL of this API (used in large-file download links)
     PUBLIC_BASE_URL: str = "http://localhost:8001"
 

@@ -16,7 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.config import ConfigError, settings
 from app.db import init_db
 from app.deps import ApiError
-from app.routers import assets, auth, sheets, domains, emails, keys, provider_events, public_api, suppressions, templates, webhooks
+from app.routers import assets, auth, billing, sheets, domains, emails, keys, provider_events, public_api, suppressions, templates, webhooks
 from app.services import asset_sync, queue, sheets_engine
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
@@ -191,6 +191,7 @@ async def validation_error_handler(_: Request, exc: RequestValidationError):
 for r in (
     auth.router,
     keys.router,
+    billing.router,
     templates.router,
     emails.router,
     webhooks.router,
