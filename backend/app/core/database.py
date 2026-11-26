@@ -1,4 +1,4 @@
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import text
@@ -11,6 +11,17 @@ def _build_async_db_config(raw_url: str) -> tuple[str, dict]:
         url = "postgresql+asyncpg://" + url[len("postgres://") :]
     elif url.startswith("postgresql://"):
         url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    # Handle unencoded special characters (e.g. '@', '#', '/') inside DB passwords
+    if "://" in url:
+        scheme, after_scheme = url.split("://", 1)
+        if "@" in after_scheme:
+            userinfo, host_and_rest = after_scheme.rsplit("@", 1)
+            if ":" in userinfo:
+                user, password = userinfo.split(":", 1)
+                encoded_password = quote(unquote(password), safe="")
+                userinfo = f"{user}:{encoded_password}"
+            url = f"{scheme}://{userinfo}@{host_and_rest}"
 
     parts = urlsplit(url)
     query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
