@@ -1,9 +1,45 @@
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import text
 from app.core.config import settings
 
-engine = create_async_engine(settings.DATABASE_URL, echo=False, pool_pre_ping=True)
+
+def _build_async_db_config(raw_url: str) -> tuple[str, dict]:
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+asyncpg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+    parts = urlsplit(url)
+    query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
+    sslmode = query_params.pop("sslmode", None)
+    clean_url = urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query_params), parts.fragment)
+    )
+
+    connect_args: dict = {}
+    hostname = (parts.hostname or "").lower()
+    is_supabase = "supabase.co" in hostname or "supabase.com" in hostname
+
+    if is_supabase or sslmode in ("require", "verify-ca", "verify-full"):
+        connect_args["ssl"] = "require"
+
+    # Supabase PgBouncer transaction pooler (port 6543) requires disabling asyncpg statement cache
+    if "pooler.supabase.com" in hostname or parts.port == 6543:
+        connect_args["statement_cache_size"] = 0
+
+    return clean_url, connect_args
+
+
+_db_url, _connect_args = _build_async_db_config(settings.DATABASE_URL)
+engine = create_async_engine(
+    _db_url,
+    echo=False,
+    pool_pre_ping=True,
+    connect_args=_connect_args,
+)
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 
