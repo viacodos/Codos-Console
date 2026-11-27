@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     TWILIO_BUNDLE_SID_GB: Optional[str] = None
     TWILIO_BUNDLE_SID_AU: Optional[str] = None
     TWILIO_DRY_RUN: bool = False
+    VAPI_LIVE_MAX_DURATION_SECONDS: int = 600
+    VAPI_SILENCE_TIMEOUT_SECONDS: int = 30
+    VAPI_SANDBOX_MAX_DURATION_SECONDS: int = 180
+    SANDBOX_RATE_LIMIT_MAX_PER_DAY: int = 5
+    SANDBOX_RATE_LIMIT_WINDOW_SECONDS: int = 86400
 
     # CallColleague.ai Google Calendar OAuth (per-tenant calendar connect)
     GOOGLE_CLIENT_ID: Optional[str] = None

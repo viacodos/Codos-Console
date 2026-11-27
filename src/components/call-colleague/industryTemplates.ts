@@ -5,6 +5,7 @@ import {
   KnowledgeFAQ,
   LlmModelOption,
   OperatingHour,
+  RechargePack,
   ServiceItem,
   VoicePersona,
 } from "./types";
@@ -520,5 +521,39 @@ export const CARRIER_FORWARDING_CODES: CarrierForwardingGuide[] = [
     forwardAll: "*21*{AI_NUMBER}#",
     forwardBusyNoAnswer: "*61*{AI_NUMBER}#",
     cancelForwarding: "##002#",
+  },
+];
+
+export const RECHARGE_PACKS: RechargePack[] = [
+  {
+    id: "recharge_100",
+    name: "100 Min Quick Recharge",
+    minutes: 100,
+    approxCalls: 40,
+    price: 25,
+    effectiveRate: "$0.25/min",
+    description:
+      "Short busy weeks; cheaper than Starter $0.30/min overage. Valid 90 days.",
+  },
+  {
+    id: "recharge_250",
+    name: "250 Min Busy-Season Pack",
+    minutes: 250,
+    approxCalls: 100,
+    price: 59,
+    effectiveRate: "$0.236/min",
+    badge: "Best Value",
+    description:
+      "Seasonal spikes or holiday promos without changing monthly plan. Valid 90 days.",
+  },
+  {
+    id: "recharge_500",
+    name: "500 Min Volume Top-Up",
+    minutes: 500,
+    approxCalls: 200,
+    price: 110,
+    effectiveRate: "$0.22/min",
+    description:
+      "High-volume surges with lowest top-up rate. Valid 90 days.",
   },
 ];

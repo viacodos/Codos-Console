@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime
 import hashlib
 import json
@@ -7,7 +8,7 @@ import time
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +54,7 @@ def _serialize_tenant(t: CcTenant) -> dict[str, Any]:
         "email": t.email,
         "businessName": t.business_name,
         "industry": t.industry,
+        "customIndustry": getattr(t, "custom_industry", None) or "",
         "virtualPhoneNumber": t.virtual_phone_number or "+1 (888) 412-9940",
         "agentActive": t.agent_active,
         "planTier": t.plan_tier,
@@ -166,14 +168,70 @@ async def _find_tenant(
 # ---------------------------------------------------------------------------
 # 1. Agent Provisioning & Live Vapi Brain Sync
 # ---------------------------------------------------------------------------
+_sandbox_ip_hits: dict[str, list[float]] = defaultdict(list)
+
+
+def _get_client_ip(request: Request) -> str:
+    """Extracts the caller IP address, honoring reverse-proxy forwarding headers."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    real_ip = request.headers.get("x-real-ip")
+    if real_ip:
+        return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _check_and_record_sandbox_rate_limit(client_ip: str) -> tuple[bool, int, int]:
+    """Enforces a sliding-window per-IP limit on Step 5 free voice sandbox calls."""
+    now = time.time()
+    window = settings.SANDBOX_RATE_LIMIT_WINDOW_SECONDS
+    limit = settings.SANDBOX_RATE_LIMIT_MAX_PER_DAY
+    cutoff = now - window
+
+    # Opportunistically prune stale entries if cache grows large
+    if len(_sandbox_ip_hits) > 512:
+        for ip in list(_sandbox_ip_hits.keys()):
+            kept = [ts for ts in _sandbox_ip_hits[ip] if ts > cutoff]
+            if kept:
+                _sandbox_ip_hits[ip] = kept
+            else:
+                _sandbox_ip_hits.pop(ip, None)
+
+    hits = [ts for ts in _sandbox_ip_hits.get(client_ip, []) if ts > cutoff]
+    if len(hits) >= limit:
+        _sandbox_ip_hits[client_ip] = hits
+        retry_after = max(1, int(window - (now - hits[0])))
+        return False, 0, retry_after
+
+    hits.append(now)
+    _sandbox_ip_hits[client_ip] = hits
+    remaining = max(0, limit - len(hits))
+    return True, remaining, 0
+
+
 @router.post("/agents/sandbox-config")
-async def compile_sandbox_config(request: Request):
+async def compile_sandbox_config(request: Request, response: Response):
     """Compiles transient Step 1-5 wizard state into a capped Vapi WebRTC sandbox DTO."""
+    client_ip = _get_client_ip(request)
+    allowed, remaining, retry_after = _check_and_record_sandbox_rate_limit(client_ip)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Daily free sandbox limit reached ({settings.SANDBOX_RATE_LIMIT_MAX_PER_DAY} "
+                "voice tests per 24 hours). Deploy your agent to unlock live calls, or try again later."
+            ),
+            headers={"Retry-After": str(retry_after)},
+        )
+
     payload = await request.json()
     webhook_url = f"{settings.APP_PUBLIC_URL.rstrip('/')}{settings.API_V1_STR}/webhooks/call-colleague"
     dto = build_vapi_assistant_dto(payload, webhook_url)
-    dto["maxDurationSeconds"] = 180
-    dto["silenceTimeoutSeconds"] = 30
+    dto["maxDurationSeconds"] = settings.VAPI_SANDBOX_MAX_DURATION_SECONDS
+    dto["silenceTimeoutSeconds"] = settings.VAPI_SILENCE_TIMEOUT_SECONDS
+    response.headers["X-Sandbox-Remaining"] = str(remaining)
+    response.headers["X-Sandbox-Limit"] = str(settings.SANDBOX_RATE_LIMIT_MAX_PER_DAY)
     return dto
 
 
@@ -281,6 +339,7 @@ async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
         email="owner@yourbusiness.com",
         business_name=business_name,
         industry=payload.get("industry", "salon"),
+        custom_industry=(str(payload.get("customIndustry") or "").strip()[:120] or None),
         timezone=payload.get("timezone", "America/New_York"),
         plan_tier=payload.get("planTier", "growth"),
         agent_active=True,
@@ -383,6 +442,10 @@ async def update_agent(
         tenant.business_name = updates["businessName"]
     if "industry" in updates:
         tenant.industry = updates["industry"]
+    if "customIndustry" in updates:
+        tenant.custom_industry = (
+            str(updates["customIndustry"] or "").strip()[:120] or None
+        )
     if "timezone" in updates:
         tenant.timezone = updates["timezone"]
     if "planTier" in updates:

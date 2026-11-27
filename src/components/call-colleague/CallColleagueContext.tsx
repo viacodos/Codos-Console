@@ -32,8 +32,10 @@ import {
 
 export interface OnboardingStoreState {
   currentStep: number;
+  maxUnlockedStep: number;
   businessName: string;
   industry: IndustryType;
+  customIndustry: string;
   timezone: string;
   operatingHours: OperatingHour[];
   services: ServiceItem[];
@@ -61,6 +63,7 @@ export interface OnboardingStoreState {
   setBusinessInfo: (info: {
     businessName?: string;
     industry?: IndustryType;
+    customIndustry?: string;
     timezone?: string;
   }) => void;
   applyIndustryTemplate: (industry: IndustryType) => void;
@@ -176,10 +179,10 @@ export const CallColleagueProvider: React.FC<{
 
   // Onboarding Store State
   const [currentStep, setCurrentStep] = useState<number>(1);
-  const [businessName, setBusinessName] = useState<string>(
-    initialTemplate.defaultBusinessName
-  );
+  const [maxUnlockedStep, setMaxUnlockedStep] = useState<number>(1);
+  const [businessName, setBusinessName] = useState<string>("");
   const [industry, setIndustry] = useState<IndustryType>("salon");
+  const [customIndustry, setCustomIndustry] = useState<string>("");
   const [timezone, setTimezone] = useState<string>("Asia/Colombo");
   const [operatingHours, setOperatingHours] = useState<OperatingHour[]>(
     DEFAULT_OPERATING_HOURS
@@ -322,8 +325,10 @@ export const CallColleagueProvider: React.FC<{
 
   const onboardingValue: OnboardingStoreState = {
     currentStep,
+    maxUnlockedStep,
     businessName,
     industry,
+    customIndustry,
     timezone,
     operatingHours,
     services,
@@ -345,13 +350,33 @@ export const CallColleagueProvider: React.FC<{
     provisionedAgentId,
     virtualPhoneNumber,
 
-    setStep: (step) => setCurrentStep(step),
-    nextStep: () => setCurrentStep((s) => Math.min(6, s + 1)),
+    setStep: (step) => {
+      const target = Math.max(1, Math.min(6, step));
+      const isStep1Valid =
+        Boolean(businessName.trim()) &&
+        (industry !== "custom" || Boolean(customIndustry.trim()));
+      if (target > maxUnlockedStep) return;
+      if (target > 1 && !isStep1Valid) return;
+      if (target > 2 && services.length === 0) return;
+      setCurrentStep(target);
+    },
+    nextStep: () => {
+      const isStep1Valid =
+        Boolean(businessName.trim()) &&
+        (industry !== "custom" || Boolean(customIndustry.trim()));
+      if (currentStep === 1 && !isStep1Valid) return;
+      if (currentStep === 2 && services.length === 0) return;
+      const next = Math.min(6, currentStep + 1);
+      setCurrentStep(next);
+      setMaxUnlockedStep((prev) => Math.max(prev, next));
+    },
     prevStep: () => setCurrentStep((s) => Math.max(1, s - 1)),
 
     setBusinessInfo: (info) => {
       if (info.businessName !== undefined) setBusinessName(info.businessName);
       if (info.industry !== undefined) setIndustry(info.industry);
+      if (info.customIndustry !== undefined)
+        setCustomIndustry(info.customIndustry);
       if (info.timezone !== undefined) setTimezone(info.timezone);
     },
 
@@ -361,7 +386,6 @@ export const CallColleagueProvider: React.FC<{
         VOICE_PERSONAS.find((v) => v.id === template.defaultVoiceId) ||
         VOICE_PERSONAS[0];
       setIndustry(ind);
-      setBusinessName(template.defaultBusinessName);
       setServices(template.defaultServices);
       setDepartments(template.defaultDepartments);
       setKnowledgeFaqs(template.defaultFaqs);
@@ -416,8 +440,10 @@ export const CallColleagueProvider: React.FC<{
     },
     resetWizard: () => {
       setCurrentStep(1);
-      setBusinessName(initialTemplate.defaultBusinessName);
+      setMaxUnlockedStep(1);
+      setBusinessName("");
       setIndustry("salon");
+      setCustomIndustry("");
       setServices(initialTemplate.defaultServices);
       setDepartments(initialTemplate.defaultDepartments);
       setKnowledgeFaqs(initialTemplate.defaultFaqs);

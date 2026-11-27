@@ -13,7 +13,7 @@ import httpx
 
 from app.core.config import settings
 
-TWILIO_API_BASE = "https://api.twilio.com/2010-04-10"
+TWILIO_API_BASE = "https://api.twilio.com/2010-04-01"
 logger = logging.getLogger("call_colleague.twilio")
 
 SUPPORTED_COUNTRIES = {"US", "GB", "AU"}

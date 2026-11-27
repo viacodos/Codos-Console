@@ -96,12 +96,21 @@ def resolve_vapi_llm_model(payload: dict[str, Any]) -> tuple[str, str]:
     return "openai", "gpt-4o-mini"
 
 
-def compile_system_prompt(payload: dict[str, Any]) -> str:
+def compile_system_prompt(
+    payload: dict[str, Any],
+    allowed_departments: Optional[list[dict[str, Any]]] = None,
+) -> str:
     persona = payload.get("voicePersona") or {}
     persona_name = persona.get("name", "Sophia")
     persona_tone = persona.get("tone", "Friendly and professional")
     business_name = payload.get("businessName", "Our Business")
-    industry = payload.get("industry", "custom")
+    raw_industry = str(payload.get("industry") or "custom").strip()
+    custom_industry = str(payload.get("customIndustry") or "").strip()
+    industry = (
+        custom_industry
+        if raw_industry == "custom" and custom_industry
+        else raw_industry
+    )
     timezone = payload.get("timezone", "America/New_York")
 
     hours = payload.get("operatingHours") or []
@@ -125,7 +134,11 @@ def compile_system_prompt(payload: dict[str, Any]) -> str:
         for f in faqs
     ) or "- No custom FAQs configured."
 
-    departments = payload.get("departments") or []
+    departments = (
+        allowed_departments
+        if allowed_departments is not None
+        else (payload.get("departments") or [])
+    )
     depts_text = "\n".join(
         (
             f"- [KEYPAD PRESS {d.get('keypadDigit')}] {d['name']} ({d['phoneNumber']}): "
@@ -184,14 +197,48 @@ def _phones_collide(phone_a: Optional[str], phone_b: Optional[str]) -> bool:
     return digits_a[-tail_len:] == digits_b[-tail_len:]
 
 
-def build_vapi_assistant_dto(
-    payload: dict[str, Any], server_webhook_url: Optional[str] = None
-) -> dict[str, Any]:
-    persona = payload.get("voicePersona") or {}
-    persona_name = persona.get("name", "Sophia")
-    business_name = payload.get("businessName", "CallColleague Business")
+COUNTRY_DIAL_PREFIXES: dict[str, str] = {"US": "+1", "GB": "+44", "AU": "+61"}
+
+
+def _resolve_country_dial_prefix(
+    phone_country: Optional[str], virtual_number: Optional[str]
+) -> Optional[str]:
+    """Resolves the AI line's dialing prefix (+1, +44, +61) for same-country guardrails."""
+    cleaned = re.sub(r"[^\d+]", "", virtual_number or "")
+    for prefix in ("+44", "+61", "+1"):
+        if cleaned.startswith(prefix):
+            return prefix
+    return COUNTRY_DIAL_PREFIXES.get((phone_country or "").strip().upper())
+
+
+def _allows_international_transfers(payload: dict[str, Any]) -> bool:
+    """Returns True when the tenant brings their own carrier (BYO Twilio or SIP trunk)."""
+    if (payload.get("telephonySetupType") or "") == "sip_pbx_trunk":
+        return True
+    byo = payload.get("byoTwilio")
+    if (
+        isinstance(byo, dict)
+        and (byo.get("accountSid") or "").strip()
+        and (byo.get("phoneNumber") or "").strip()
+    ):
+        return True
+    return False
+
+
+def _is_cross_country_transfer(
+    dept_e164: Optional[str], ai_prefix: Optional[str]
+) -> bool:
+    """Detects whether an E.164 transfer target crosses outside the AI line's country."""
+    if not dept_e164 or not ai_prefix:
+        return False
+    return not dept_e164.startswith(ai_prefix)
+
+
+def _filter_transfer_departments(
+    payload: dict[str, Any],
+) -> list[tuple[dict[str, Any], str]]:
+    """Filters department transfer targets for forwarding loops and international toll safety."""
     timezone = payload.get("timezone", "America/New_York")
-    services = payload.get("services") or []
     departments = payload.get("departments") or []
     telephony_type = payload.get("telephonySetupType") or "new_dedicated_number"
     forwarding_num = (
@@ -200,11 +247,10 @@ def build_vapi_assistant_dto(
         else None
     )
     virtual_num = payload.get("virtualPhoneNumber") or payload.get("selectedPhoneNumber")
+    ai_prefix = _resolve_country_dial_prefix(payload.get("phoneCountry"), virtual_num)
+    allow_intl = _allows_international_transfers(payload)
 
-    tools: list[dict[str, Any]] = []
-
-    transfer_destinations = []
-    keypad_menu_parts: list[str] = []
+    allowed: list[tuple[dict[str, Any], str]] = []
     for dept in departments:
         raw_dept_phone = dept.get("phoneNumber", "")
         if _phones_collide(raw_dept_phone, forwarding_num) or _phones_collide(
@@ -218,26 +264,60 @@ def build_vapi_assistant_dto(
                 virtual_num,
             )
             continue
+
         e164 = normalize_e164(raw_dept_phone, timezone)
+        if not e164:
+            continue
+
+        if not allow_intl and _is_cross_country_transfer(e164, ai_prefix):
+            logger.warning(
+                "Skipping cross-country warm transfer destination '%s' (%s) on %s managed line; "
+                "use BYO Twilio or SIP trunk for international transfers.",
+                dept.get("name"),
+                e164,
+                ai_prefix,
+            )
+            continue
+
+        allowed.append((dept, e164))
+    return allowed
+
+
+def build_vapi_assistant_dto(
+    payload: dict[str, Any], server_webhook_url: Optional[str] = None
+) -> dict[str, Any]:
+    persona = payload.get("voicePersona") or {}
+    persona_name = persona.get("name", "Sophia")
+    business_name = payload.get("businessName", "CallColleague Business")
+    timezone = payload.get("timezone", "America/New_York")
+    services = payload.get("services") or []
+    allowed_pairs = _filter_transfer_departments(payload)
+
+    tools: list[dict[str, Any]] = []
+
+    transfer_destinations = []
+    keypad_menu_parts: list[str] = []
+    for dept, e164 in allowed_pairs:
         digit = str(dept.get("keypadDigit") or "").strip()
         dept_name = dept.get("name", "our team")
         if digit:
             keypad_menu_parts.append(f"press {digit} for {dept_name}")
-        if e164:
-            base_desc = dept.get("description", "Transfer when caller requests this department.")
-            desc = (
-                f"Transfer when caller presses keypad digit '{digit}' or says '{digit}'. {base_desc}"
-                if digit
-                else base_desc
-            )
-            transfer_destinations.append(
-                {
-                    "type": "number",
-                    "number": e164,
-                    "message": f"I'm connecting you to {dept_name} right now. One moment please!",
-                    "description": desc,
-                }
-            )
+        base_desc = dept.get(
+            "description", "Transfer when caller requests this department."
+        )
+        desc = (
+            f"Transfer when caller presses keypad digit '{digit}' or says '{digit}'. {base_desc}"
+            if digit
+            else base_desc
+        )
+        transfer_destinations.append(
+            {
+                "type": "number",
+                "number": e164,
+                "message": f"I'm connecting you to {dept_name} right now. One moment please!",
+                "description": desc,
+            }
+        )
 
     if transfer_destinations:
         tools.append({"type": "transferCall", "destinations": transfer_destinations})
@@ -316,9 +396,19 @@ def build_vapi_assistant_dto(
         menu_sentence = ", or ".join(keypad_menu_parts)
         first_message = f"{first_message} You can also {menu_sentence}."
 
+    raw_industry = str(payload.get("industry") or "custom").strip()
+    custom_industry = str(payload.get("customIndustry") or "").strip()
+    resolved_industry = (
+        custom_industry
+        if raw_industry == "custom" and custom_industry
+        else raw_industry
+    )
+
     dto: dict[str, Any] = {
         "name": f"{business_name} ({persona_name})"[:40],
         "firstMessage": first_message,
+        "maxDurationSeconds": settings.VAPI_LIVE_MAX_DURATION_SECONDS,
+        "silenceTimeoutSeconds": settings.VAPI_SILENCE_TIMEOUT_SECONDS,
         "transcriber": {
             "provider": "deepgram",
             "model": "nova-2",
@@ -329,13 +419,18 @@ def build_vapi_assistant_dto(
             "model": llm_model,
             "temperature": 0.3,
             "messages": [
-                {"role": "system", "content": compile_system_prompt(payload)}
+                {
+                    "role": "system",
+                    "content": compile_system_prompt(
+                        payload, allowed_departments=[d for d, _ in allowed_pairs]
+                    ),
+                }
             ],
             "tools": tools,
         },
         "voice": map_persona_to_vapi_voice(persona.get("id", "v-sophia")),
         "metadata": {
-            "industry": payload.get("industry"),
+            "industry": resolved_industry,
             "timezone": timezone,
             "planTier": payload.get("planTier"),
             "llmProvider": llm_provider,

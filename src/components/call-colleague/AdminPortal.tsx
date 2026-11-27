@@ -43,6 +43,7 @@ import {
   ShieldCheck,
   Square,
   UploadCloud,
+  AlertCircle,
 } from "lucide-react";
 import { speakWithPersona, stopPersonaSpeech, useGoogleAuth } from "./hooks";
 import {
@@ -50,6 +51,7 @@ import {
   useCallColleagueNavigation,
 } from "./CallColleagueContext";
 import {
+  BillingCycle,
   CallLogItem,
   AppointmentItem,
   ServiceItem,
@@ -61,6 +63,7 @@ import {
   LLM_MODELS,
   VOICE_PERSONAS,
   CARRIER_FORWARDING_CODES,
+  RECHARGE_PACKS,
 } from "./industryTemplates";
 import {
   Card,
@@ -85,6 +88,7 @@ const PLAN_QUOTA_CONFIG: Record<
   {
     label: string;
     monthlyPrice: number;
+    annualMonthlyPrice: number;
     limitMinutes: number;
     overageRate: number;
   }
@@ -92,22 +96,27 @@ const PLAN_QUOTA_CONFIG: Record<
   starter: {
     label: "Starter Plan",
     monthlyPrice: 99,
-    limitMinutes: 400,
-    overageRate: 0.22,
+    annualMonthlyPrice: 84,
+    limitMinutes: 350,
+    overageRate: 0.3,
   },
   growth: {
     label: "Growth Plan",
     monthlyPrice: 199,
-    limitMinutes: 1000,
-    overageRate: 0.22,
+    annualMonthlyPrice: 169,
+    limitMinutes: 900,
+    overageRate: 0.25,
   },
   enterprise: {
     label: "Pro Enterprise Plan",
     monthlyPrice: 399,
-    limitMinutes: 2500,
-    overageRate: 0.2,
+    annualMonthlyPrice: 339,
+    limitMinutes: 2000,
+    overageRate: 0.22,
   },
 };
+
+const RECHARGE_STORAGE_KEY = "cc_recharge_minutes_v1";
 
 function parseCallDurationSeconds(raw: string): number {
   if (!raw) return 60;
@@ -131,6 +140,23 @@ function parseCallDurationSeconds(raw: string): number {
 
 export const MetricsOverview: React.FC = () => {
   const { user, callLogs, appointments, setAdminPlanTier } = useAdminStore();
+
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
+  const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
+  const [rechargeToast, setRechargeToast] = useState<string | null>(null);
+  const [rechargeByAgent, setRechargeByAgent] = useState<
+    Record<string, number>
+  >(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem(RECHARGE_STORAGE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
 
   const totalCalls = callLogs.length;
   const bookedCalls = callLogs.filter((c) => c.status === "booked").length;
@@ -158,19 +184,56 @@ export const MetricsOverview: React.FC = () => {
 
   const activeTier: PlanTier = user?.planTier || "growth";
   const planCfg = PLAN_QUOTA_CONFIG[activeTier] || PLAN_QUOTA_CONFIG.growth;
+  const agentKey = user?.id || "default";
+  const extraRechargeMinutes = rechargeByAgent[agentKey] || 0;
+  const effectiveLimitMinutes = planCfg.limitMinutes + extraRechargeMinutes;
+  const activePlanPrice =
+    billingCycle === "annual"
+      ? planCfg.annualMonthlyPrice
+      : planCfg.monthlyPrice;
+
   const remainingMinutes = Math.max(
     0,
-    planCfg.limitMinutes - billedVoiceMinutes
+    effectiveLimitMinutes - billedVoiceMinutes
   );
   const overageMinutes = Math.max(
     0,
-    billedVoiceMinutes - planCfg.limitMinutes
+    billedVoiceMinutes - effectiveLimitMinutes
   );
   const overageCost = overageMinutes * planCfg.overageRate;
   const usagePct = Math.min(
     100,
-    Math.round((billedVoiceMinutes / planCfg.limitMinutes) * 1000) / 10
+    Math.round((billedVoiceMinutes / effectiveLimitMinutes) * 1000) / 10
   );
+
+  const handleApplyRecharge = (packId: string) => {
+    const pack = RECHARGE_PACKS.find((p) => p.id === packId);
+    if (!pack) return;
+    setRechargeByAgent((prev) => {
+      const next = {
+        ...prev,
+        [agentKey]: (prev[agentKey] || 0) + pack.minutes,
+      };
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(
+            RECHARGE_STORAGE_KEY,
+            JSON.stringify(next)
+          );
+        } catch {
+          // Non-blocking storage fallback
+        }
+      }
+      return next;
+    });
+    setRechargeModalOpen(false);
+    setRechargeToast(
+      `Added +${pack.minutes} voice minutes (${pack.name} — $${pack.price}, valid 90 days) to ${
+        user?.businessName || "this workspace"
+      }.`
+    );
+    setTimeout(() => setRechargeToast(null), 4500);
+  };
 
   const stats = [
     {
@@ -249,8 +312,14 @@ export const MetricsOverview: React.FC = () => {
                       : "success"
                 }
               >
-                {planCfg.label} (${planCfg.monthlyPrice}/mo)
+                {planCfg.label} (${activePlanPrice}/mo
+                {billingCycle === "annual" ? " • Annual -15%" : ""})
               </Badge>
+              {extraRechargeMinutes > 0 && (
+                <Badge variant="info">
+                  +{extraRechargeMinutes.toLocaleString()}m Top-Up
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-slate-400 mt-1">
               {overageMinutes > 0 ? (
@@ -271,18 +340,45 @@ export const MetricsOverview: React.FC = () => {
                     {remainingMinutes.toLocaleString()} voice minutes remaining
                   </strong>{" "}
                   this billing cycle • Overage rate: $
-                  {planCfg.overageRate.toFixed(2)}/min (no forced auto-upgrade)
+                  {planCfg.overageRate.toFixed(2)}/min (or add a Recharge Pack)
                 </>
               )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setBillingCycle("monthly")}
+                className={cn(
+                  "px-2 py-1 rounded-md transition cursor-pointer",
+                  billingCycle === "monthly"
+                    ? "bg-slate-800 text-white"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("annual")}
+                className={cn(
+                  "px-2 py-1 rounded-md transition cursor-pointer",
+                  billingCycle === "annual"
+                    ? "bg-[#14B8A6]/20 text-[#14B8A6]"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                Annual (-15%)
+              </button>
+            </div>
+
             {(
               [
-                { id: "starter", label: "Starter (400m)" },
-                { id: "growth", label: "Growth (1,000m)" },
-                { id: "enterprise", label: "Pro (2,500m)" },
+                { id: "starter", label: "Starter (350m)" },
+                { id: "growth", label: "Growth (900m)" },
+                { id: "enterprise", label: "Pro (2,000m)" },
               ] as const
             ).map((t) => {
               const isCurrent = activeTier === t.id;
@@ -302,8 +398,26 @@ export const MetricsOverview: React.FC = () => {
                 </button>
               );
             })}
+
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={() => setRechargeModalOpen(true)}
+              className="border-[#14B8A6]/40 text-[#14B8A6] hover:bg-[#14B8A6]/10"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Recharge Minutes</span>
+            </Button>
           </div>
         </div>
+
+        {rechargeToast && (
+          <div className="mb-3 p-3 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 text-xs text-[#2DD4BF] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#14B8A6] shrink-0" />
+            <span>{rechargeToast}</span>
+          </div>
+        )}
 
         <div className="w-full h-3 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
           <div
@@ -322,18 +436,88 @@ export const MetricsOverview: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-xs">
           <span className="text-slate-300 font-semibold">
             {billedVoiceMinutes.toLocaleString()} /{" "}
-            {planCfg.limitMinutes.toLocaleString()} Voice Mins Used (
-            {usagePct}%)
+            {effectiveLimitMinutes.toLocaleString()} Voice Mins Used ({usagePct}
+            %)
+            {extraRechargeMinutes > 0 && (
+              <span className="text-slate-400 font-normal">
+                {" "}
+                ({planCfg.limitMinutes.toLocaleString()}m plan +{" "}
+                {extraRechargeMinutes.toLocaleString()}m top-up)
+              </span>
+            )}
           </span>
           <span className="text-slate-400">
             Actual talk time: {exactTalkMinutes} mins across {totalCalls} call
             {totalCalls === 1 ? "" : "s"} • Est. cycle total:{" "}
             <strong className="text-white">
-              ${(planCfg.monthlyPrice + overageCost).toFixed(2)}
+              ${(activePlanPrice + overageCost).toFixed(2)}
             </strong>
           </span>
         </div>
       </Card>
+
+      <Modal
+        isOpen={rechargeModalOpen}
+        onClose={() => setRechargeModalOpen(false)}
+        title="Top-Up Extra Voice Minutes"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Add prepaid minute packs anytime you exceed your monthly quota.
+            Minutes activate automatically at 100% usage and roll over for{" "}
+            <strong className="text-white">90 days</strong>.
+          </p>
+
+          <div className="space-y-2.5">
+            {RECHARGE_PACKS.map((pack) => (
+              <div
+                key={pack.id}
+                className="p-4 rounded-xl bg-slate-950 border border-slate-800 hover:border-[#14B8A6]/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-white">
+                      {pack.name}
+                    </span>
+                    <Badge variant="info">
+                      +{pack.minutes} mins (~{pack.approxCalls} calls)
+                    </Badge>
+                    {pack.badge && <Badge variant="success">{pack.badge}</Badge>}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Effective rate{" "}
+                    <strong className="text-[#14B8A6]">
+                      {pack.effectiveRate}
+                    </strong>{" "}
+                    • {pack.description}
+                  </p>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleApplyRecharge(pack.id)}
+                  className="shrink-0"
+                >
+                  Add ${pack.price}
+                </Button>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400">
+            <strong className="text-slate-200">
+              Auto Pay-As-You-Go Fallback:
+            </strong>{" "}
+            If no prepaid recharge pack is active when your quota hits 100%,
+            calls stay live at{" "}
+            <strong className="text-white">
+              ${planCfg.overageRate.toFixed(2)}/min
+            </strong>{" "}
+            ({planCfg.label}).
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };
@@ -1155,6 +1339,50 @@ export const AgentSettingsView: React.FC = () => {
       (cleanForwardingPhone.length >= 7 &&
         phoneTail(cleanDeptTarget) === phoneTail(cleanForwardingPhone)));
 
+  const resolveAiLinePrefix = (): string | null => {
+    const cleanedVirtual = (user.virtualPhoneNumber || "").replace(/[^\d+]/g, "");
+    for (const prefix of ["+44", "+61", "+1"]) {
+      if (cleanedVirtual.startsWith(prefix)) return prefix;
+    }
+    if (user.phoneCountry === "GB") return "+44";
+    if (user.phoneCountry === "AU") return "+61";
+    if (user.phoneCountry === "US") return "+1";
+    return null;
+  };
+
+  const inferTargetPrefix = (phone: string): string | null => {
+    const trimmed = (phone || "").trim();
+    const digits = trimmed.replace(/\D/g, "");
+    if (!digits || digits.length < 7) return null;
+    if (trimmed.startsWith("+")) {
+      for (const prefix of ["+44", "+61", "+1"]) {
+        if (`+${digits}`.startsWith(prefix)) return prefix;
+      }
+      const match = `+${digits}`.match(/^(\+\d{2,3})/);
+      return match ? match[1] : null;
+    }
+    if (digits.startsWith("0")) {
+      if (digits.length === 10 && user.timezone === "Asia/Colombo") return "+94";
+      if ((digits.length === 10 || digits.length === 11) && user.timezone === "Europe/London") {
+        return "+44";
+      }
+      return "+1";
+    }
+    if (digits.length === 10 || (digits.length === 11 && digits.startsWith("1"))) {
+      return "+1";
+    }
+    return null;
+  };
+
+  const aiLinePrefix = resolveAiLinePrefix();
+  const isCrossCountryNumber = (phone: string): boolean => {
+    if (user.telephonySetupType === "sip_pbx_trunk") return false;
+    if (!aiLinePrefix) return false;
+    const targetPrefix = inferTargetPrefix(phone);
+    return Boolean(targetPrefix && targetPrefix !== aiLinePrefix);
+  };
+  const isCrossCountryDept = isCrossCountryNumber(deptPhone);
+
   const showSaved = (msg: string) => {
     setSavedBanner(msg);
     setTimeout(() => setSavedBanner(null), 3000);
@@ -1634,6 +1862,11 @@ export const AgentSettingsView: React.FC = () => {
                     {d.keypadDigit && (
                       <Badge variant="warning">Press {d.keypadDigit}</Badge>
                     )}
+                    {isCrossCountryNumber(d.phoneNumber) && (
+                      <Badge variant="warning">
+                        Intl • Skipped on Managed Line
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-400 mt-1">
                     {d.description}
@@ -1990,10 +2223,24 @@ export const AgentSettingsView: React.FC = () => {
             required
           />
           {isDeptPhoneLoop && (
-            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5">
-              ⚠️ Loop Warning: This number matches your AI line or forwarded
-              office number. Use a direct staff mobile or secondary line so
-              transferred calls don&apos;t bounce back to the AI.
+            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg p-2.5 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <span>
+                Loop Warning: This number matches your AI line or forwarded
+                office number. Use a direct staff mobile or secondary line so
+                transferred calls don&apos;t bounce back to the AI.
+              </span>
+            </p>
+          )}
+          {isCrossCountryDept && (
+            <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                Cost-Safety Guardrail: This target appears outside your AI
+                line&apos;s country ({aiLinePrefix}). Cross-country warm
+                transfers are skipped on managed lines unless you use a domestic
+                number, BYO Twilio, or a SIP trunk.
+              </span>
             </p>
           )}
           <div className="flex justify-end gap-2 pt-2">
@@ -2299,7 +2546,11 @@ export const AdminPortal: React.FC = () => {
                       value={ag.id}
                       className="bg-slate-900 text-white"
                     >
-                      {ag.businessName} ({ag.industry})
+                      {ag.businessName} (
+                      {ag.industry === "custom" && ag.customIndustry
+                        ? ag.customIndustry
+                        : ag.industry}
+                      )
                     </option>
                   ))}
                 </optgroup>

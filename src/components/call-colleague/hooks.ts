@@ -539,6 +539,7 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
   const {
     businessName,
     industry,
+    customIndustry,
     timezone,
     operatingHours,
     services,
@@ -547,12 +548,14 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
     voicePersona,
     llmProvider,
     llmModel,
+    phoneCountry,
   } = useOnboardingStore();
 
   const [isCallActive, setIsCallActive] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volumeLevel, setVolumeLevel] = useState(0);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<
     { role: "agent" | "user"; text: string }[]
   >([]);
@@ -578,6 +581,7 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
   const startCall = useCallback(async () => {
     setIsConnecting(true);
     setIsMuted(false);
+    setSandboxError(null);
     setTranscript([]);
     clearTimers();
     stopPersonaSpeech();
@@ -600,6 +604,8 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
             body: JSON.stringify({
               businessName,
               industry,
+              customIndustry:
+                industry === "custom" ? customIndustry.trim() : undefined,
               timezone,
               operatingHours,
               services,
@@ -608,8 +614,21 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
               voicePersona,
               llmProvider,
               llmModel,
+              phoneCountry,
             }),
           });
+          if (res.status === 429) {
+            const errBody = (await res.json().catch(() => ({}))) as {
+              detail?: string;
+            };
+            setSandboxError(
+              errBody.detail ||
+                "Daily free sandbox limit reached (5 voice tests per 24 hours). Deploy your agent to unlock live calls, or try again tomorrow."
+            );
+            setIsConnecting(false);
+            setIsCallActive(false);
+            return;
+          }
           if (res.ok) {
             assistantDto = (await res.json()) as Record<string, unknown>;
           }
@@ -642,7 +661,11 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
               messages: [
                 {
                   role: "system",
-                  content: `You are ${voiceName}, the AI receptionist for ${businessName} (${timezone}). Services: ${JSON.stringify(
+                  content: `You are ${voiceName}, the AI receptionist for ${businessName} (Industry: ${
+                    industry === "custom" && customIndustry.trim()
+                      ? customIndustry.trim()
+                      : industry
+                  }, Timezone: ${timezone}). Services: ${JSON.stringify(
                     services
                   )}. FAQs: ${JSON.stringify(
                     knowledgeFaqs
@@ -799,10 +822,14 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
     timersRef.current.push(t1, t2, t3);
   }, [
     businessName,
+    customIndustry,
     departments,
     industry,
     knowledgeFaqs,
+    llmModel,
+    llmProvider,
     operatingHours,
+    phoneCountry,
     services,
     speakText,
     timezone,
@@ -874,6 +901,7 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
     isConnecting,
     isMuted,
     volumeLevel,
+    sandboxError,
     transcript,
     startCall,
     stopCall,

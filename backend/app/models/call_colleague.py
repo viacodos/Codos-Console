@@ -29,6 +29,7 @@ class CcTenant(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False, default="owner@yourbusiness.com")
     business_name: Mapped[str] = mapped_column(String(200), nullable=False)
     industry: Mapped[str] = mapped_column(String(32), nullable=False, default="salon")
+    custom_industry: Mapped[str | None] = mapped_column(String(120), nullable=True)
     timezone: Mapped[str] = mapped_column(String(80), nullable=False, default="America/New_York")
     plan_tier: Mapped[str] = mapped_column(String(32), nullable=False, default="growth")
     agent_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

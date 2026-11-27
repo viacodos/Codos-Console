@@ -44,6 +44,10 @@ import {
   Play,
   Square,
   Search,
+  Scissors,
+  Stethoscope,
+  Plane,
+  Scale,
 } from "lucide-react";
 import {
   useOnboardingStore,
@@ -58,6 +62,7 @@ import {
 } from "./industryTemplates";
 import {
   AvailablePhoneNumber,
+  BillingCycle,
   IndustryType,
   KnowledgeFAQ,
   PhoneCountry,
@@ -94,7 +99,15 @@ const STEPS = [
 ];
 
 export const StepIndicator: React.FC = () => {
-  const { currentStep, setStep } = useOnboardingStore();
+  const {
+    currentStep,
+    maxUnlockedStep,
+    businessName,
+    industry,
+    customIndustry,
+    services,
+    setStep,
+  } = useOnboardingStore();
 
   return (
     <div className="w-full py-5">
@@ -108,14 +121,42 @@ export const StepIndicator: React.FC = () => {
         />
 
         {STEPS.map((step) => {
-          const isCompleted = currentStep > step.id;
+          const isStep1Invalid =
+            !businessName.trim() ||
+            (industry === "custom" && !customIndustry.trim());
+          const isBlockedByValidation =
+            (step.id > 1 && isStep1Invalid) ||
+            (step.id > 2 && services.length === 0);
+          const isUnlocked =
+            step.id <= maxUnlockedStep && !isBlockedByValidation;
           const isCurrent = currentStep === step.id;
+          const isCompleted =
+            !isCurrent && isUnlocked && step.id < maxUnlockedStep;
+          const isUnlockedAhead =
+            !isCurrent && isUnlocked && step.id === maxUnlockedStep;
 
           return (
             <button
               key={step.id}
-              onClick={() => setStep(step.id)}
-              className="group flex flex-col items-center focus:outline-none cursor-pointer"
+              type="button"
+              disabled={!isUnlocked}
+              aria-disabled={!isUnlocked}
+              onClick={() => {
+                if (isUnlocked) setStep(step.id);
+              }}
+              title={
+                isUnlocked
+                  ? `Go to Step ${step.id}: ${step.title}`
+                  : isBlockedByValidation
+                  ? "Complete required fields on earlier steps first"
+                  : `Complete Step ${Math.min(currentStep, maxUnlockedStep)} to unlock ${step.title}`
+              }
+              className={cn(
+                "group flex flex-col items-center focus:outline-none transition-opacity",
+                isUnlocked
+                  ? "cursor-pointer"
+                  : "cursor-not-allowed opacity-55"
+              )}
             >
               <div
                 className={cn(
@@ -124,12 +165,19 @@ export const StepIndicator: React.FC = () => {
                     "bg-[#14B8A6] border-[#14B8A6] text-[#0F172A] shadow-lg shadow-[#14B8A6]/30",
                   isCurrent &&
                     "bg-slate-900 border-[#14B8A6] text-[#14B8A6] ring-4 ring-[#14B8A6]/20 scale-110",
-                  !isCompleted &&
-                    !isCurrent &&
-                    "bg-slate-900 border-slate-700 text-slate-500 group-hover:border-slate-600"
+                  isUnlockedAhead &&
+                    "bg-slate-900 border-[#14B8A6]/60 text-[#14B8A6] group-hover:border-[#14B8A6]",
+                  !isUnlocked &&
+                    "bg-slate-900 border-slate-800 text-slate-600"
                 )}
               >
-                {isCompleted ? <Check className="w-5 h-5 stroke-[2.5]" /> : step.id}
+                {isCompleted ? (
+                  <Check className="w-5 h-5 stroke-[2.5]" />
+                ) : isUnlocked ? (
+                  step.id
+                ) : (
+                  <Lock className="w-3.5 h-3.5" />
+                )}
               </div>
               <div className="mt-2.5 text-center">
                 <p
@@ -137,7 +185,7 @@ export const StepIndicator: React.FC = () => {
                     "text-xs font-semibold tracking-wide transition-colors",
                     isCurrent
                       ? "text-[#14B8A6]"
-                      : isCompleted
+                      : isCompleted || isUnlockedAhead
                       ? "text-slate-300"
                       : "text-slate-500"
                   )}
@@ -171,10 +219,35 @@ const TIMEZONES = [
   { value: "Australia/Sydney", label: "Sydney, Australia (AEST)" },
 ];
 
+const INDUSTRY_ICON_MAP: Record<IndustryType, React.ElementType> = {
+  salon: Scissors,
+  clinic: Stethoscope,
+  travel: Plane,
+  legal: Scale,
+  custom: Building2,
+};
+
+const CUSTOM_INDUSTRY_OPTIONS: string[] = [
+  "Real Estate & Property Management",
+  "Restaurant, Cafe & Hospitality",
+  "Auto Repair & Detailing",
+  "Plumbing, HVAC & Home Services",
+  "Fitness Studio, Gym & Wellness",
+  "Accounting, Tax & Financial Services",
+  "Veterinary & Pet Care",
+  "E-Commerce & Retail Store",
+  "IT Services & Software Agency",
+  "Education, Tutoring & Coaching",
+  "Event Planning & Photography",
+  "Logistics, Moving & Delivery",
+  "Insurance Agency",
+];
+
 export const Step1BusinessInfo: React.FC = () => {
   const {
     businessName,
     industry,
+    customIndustry,
     timezone,
     operatingHours,
     setBusinessInfo,
@@ -182,6 +255,17 @@ export const Step1BusinessInfo: React.FC = () => {
     updateOperatingHour,
     nextStep,
   } = useOnboardingStore();
+
+  const [isOtherIndustry, setIsOtherIndustry] = useState<boolean>(
+    () =>
+      Boolean(customIndustry) &&
+      !CUSTOM_INDUSTRY_OPTIONS.includes(customIndustry)
+  );
+  const customDropdownValue = isOtherIndustry
+    ? "__other__"
+    : CUSTOM_INDUSTRY_OPTIONS.includes(customIndustry)
+    ? customIndustry
+    : "";
 
   const applyHoursPreset = (
     preset: "standard" | "extended" | "weekdays_only"
@@ -244,17 +328,19 @@ export const Step1BusinessInfo: React.FC = () => {
           <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-3">
             1-Click Industry Starter Presets (Pre-fills Services, Voice & FAQs)
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {(Object.keys(INDUSTRY_TEMPLATES) as IndustryType[])
-              .filter((k) => k !== "custom")
-              .map((key) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {(Object.keys(INDUSTRY_TEMPLATES) as IndustryType[]).map((key) => {
                 const template = INDUSTRY_TEMPLATES[key];
                 const isSelected = industry === key;
+                const IndustryIcon = INDUSTRY_ICON_MAP[key] || Building2;
                 return (
                   <button
                     key={key}
                     type="button"
-                    onClick={() => applyIndustryTemplate(key)}
+                    onClick={() => {
+                      if (key !== "custom") setIsOtherIndustry(false);
+                      applyIndustryTemplate(key);
+                    }}
                     className={cn(
                       "p-4 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between",
                       isSelected
@@ -263,9 +349,16 @@ export const Step1BusinessInfo: React.FC = () => {
                     )}
                   >
                     <div>
-                      <span className="text-2xl mb-2 block">
-                        {template.icon}
-                      </span>
+                      <div
+                        className={cn(
+                          "w-9 h-9 rounded-lg flex items-center justify-center mb-3 border transition-colors",
+                          isSelected
+                            ? "bg-[#14B8A6]/20 border-[#14B8A6]/50 text-[#14B8A6]"
+                            : "bg-slate-900 border-slate-800 text-slate-400"
+                        )}
+                      >
+                        <IndustryIcon className="w-4 h-4" />
+                      </div>
                       <p className="font-semibold text-white text-sm">
                         {template.label}
                       </p>
@@ -292,6 +385,7 @@ export const Step1BusinessInfo: React.FC = () => {
             value={businessName}
             onChange={(e) => setBusinessInfo({ businessName: e.target.value })}
             icon={<Building2 className="w-4 h-4" />}
+            required
           />
 
           <div className="space-y-1.5">
@@ -314,6 +408,45 @@ export const Step1BusinessInfo: React.FC = () => {
             />
           </div>
         </div>
+
+        {industry === "custom" && (
+          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-5">
+            <Select
+              label="Your Business Type / Industry"
+              value={customDropdownValue}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === "__other__") {
+                  setIsOtherIndustry(true);
+                  if (CUSTOM_INDUSTRY_OPTIONS.includes(customIndustry)) {
+                    setBusinessInfo({ customIndustry: "" });
+                  }
+                } else {
+                  setIsOtherIndustry(false);
+                  setBusinessInfo({ customIndustry: val });
+                }
+              }}
+              options={[
+                { value: "", label: "Select your business type..." },
+                ...CUSTOM_INDUSTRY_OPTIONS.map((v) => ({ value: v, label: v })),
+                { value: "__other__", label: "Other (Specify my own)" },
+              ]}
+            />
+
+            {isOtherIndustry && (
+              <Input
+                label="Specify Your Business Type"
+                placeholder="e.g., Solar Installation, Boat Charter"
+                value={customIndustry}
+                onChange={(e) =>
+                  setBusinessInfo({ customIndustry: e.target.value })
+                }
+                icon={<Briefcase className="w-4 h-4" />}
+                required
+              />
+            )}
+          </div>
+        )}
       </Card>
 
       <Card>
@@ -422,7 +555,14 @@ export const Step1BusinessInfo: React.FC = () => {
         </div>
 
         <div className="mt-6 flex justify-end">
-          <Button size="lg" onClick={nextStep} disabled={!businessName.trim()}>
+          <Button
+            size="lg"
+            onClick={nextStep}
+            disabled={
+              !businessName.trim() ||
+              (industry === "custom" && !customIndustry.trim())
+            }
+          >
             Continue to Services & Staff →
           </Button>
         </div>
@@ -617,12 +757,58 @@ function phonesCollide(a?: string | null, b?: string | null): boolean {
   return digitsA.slice(-tailLen) === digitsB.slice(-tailLen);
 }
 
+const COUNTRY_DIAL_PREFIX: Record<PhoneCountry, string> = {
+  US: "+1",
+  GB: "+44",
+  AU: "+61",
+};
+
+function inferPhoneDialPrefix(phone: string, timezone?: string): string | null {
+  const trimmed = (phone || "").trim();
+  const digits = trimmed.replace(/\D/g, "");
+  if (!digits || digits.length < 7) return null;
+
+  if (trimmed.startsWith("+")) {
+    for (const prefix of ["+44", "+61", "+1"]) {
+      if (`+${digits}`.startsWith(prefix)) return prefix;
+    }
+    const intlMatch = `+${digits}`.match(/^(\+\d{2,3})/);
+    return intlMatch ? intlMatch[1] : null;
+  }
+
+  if (digits.startsWith("0")) {
+    if (digits.length === 10 && timezone === "Asia/Colombo") return "+94";
+    if ((digits.length === 10 || digits.length === 11) && timezone === "Europe/London") {
+      return "+44";
+    }
+    return "+1";
+  }
+
+  if (digits.length === 10 || (digits.length === 11 && digits.startsWith("1"))) {
+    return "+1";
+  }
+  return null;
+}
+
+function isCrossCountryTransfer(
+  deptPhone: string,
+  phoneCountry: PhoneCountry,
+  timezone?: string
+): boolean {
+  const targetPrefix = inferPhoneDialPrefix(deptPhone, timezone);
+  if (!targetPrefix) return false;
+  return targetPrefix !== COUNTRY_DIAL_PREFIX[phoneCountry];
+}
+
 export const Step3Routing: React.FC = () => {
   const {
     departments,
     forwardingNumber,
     selectedPhoneNumber,
     virtualPhoneNumber,
+    phoneCountry,
+    timezone,
+    telephonySetupType,
     addDepartment,
     updateDepartment,
     removeDepartment,
@@ -701,6 +887,16 @@ export const Step3Routing: React.FC = () => {
       phonesCollide(d.phoneNumber, virtualPhoneNumber)
   );
 
+  const allowIntlTransfers = telephonySetupType === "sip_pbx_trunk";
+  const draftIsCrossCountry =
+    !allowIntlTransfers &&
+    isCrossCountryTransfer(phoneNumber, phoneCountry, timezone);
+  const crossCountryDepts = allowIntlTransfers
+    ? []
+    : departments.filter((d) =>
+        isCrossCountryTransfer(d.phoneNumber, phoneCountry, timezone)
+      );
+
   return (
     <div className="space-y-6">
       <Card>
@@ -761,6 +957,27 @@ export const Step3Routing: React.FC = () => {
           </div>
         )}
 
+        {crossCountryDepts.length > 0 && (
+          <div className="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/35 flex items-start gap-3">
+            <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-200 leading-relaxed">
+              <strong className="text-white block mb-0.5">
+                Same-Country Transfer Cost Guardrail ({phoneCountry}{" "}
+                {COUNTRY_DIAL_PREFIX[phoneCountry]} Line):
+              </strong>
+              {crossCountryDepts
+                .map((d) => `"${d.name}" (${d.phoneNumber})`)
+                .join(", ")}{" "}
+              appears to be in a different country than your selected AI phone line.
+              On managed plans, warm transfers are restricted to domestic numbers
+              to prevent unexpected international carrier rates. Use a{" "}
+              {COUNTRY_DIAL_PREFIX[phoneCountry]} staff number or connect{" "}
+              <strong>Bring Your Own Twilio</strong> / <strong>SIP Trunk</strong>{" "}
+              in Step 6 to enable international transfers.
+            </div>
+          </div>
+        )}
+
         {showAddForm && (
           <form
             onSubmit={handleAdd}
@@ -811,6 +1028,15 @@ export const Step3Routing: React.FC = () => {
                 This number matches your forwarded office number or AI number —
                 use a direct staff mobile or secondary line to avoid a
                 forwarding loop.
+              </p>
+            )}
+            {draftIsCrossCountry && (
+              <p className="text-xs text-amber-300 flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                International transfer target detected outside {phoneCountry} (
+                {COUNTRY_DIAL_PREFIX[phoneCountry]}). Managed lines skip
+                cross-country transfers unless you connect BYO Twilio or a SIP
+                trunk in Step 6.
               </p>
             )}
           </form>
@@ -1093,6 +1319,7 @@ export const Step5VoiceAndTest: React.FC = () => {
     isConnecting,
     isMuted,
     volumeLevel,
+    sandboxError,
     transcript,
     startCall,
     stopCall,
@@ -1314,6 +1541,24 @@ export const Step5VoiceAndTest: React.FC = () => {
               )}
             </div>
 
+            {sandboxError && (
+              <div className="mb-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 z-10">
+                <div className="flex items-start gap-2.5 text-xs text-amber-200">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>{sandboxError}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={nextStep}
+                  className="shrink-0"
+                >
+                  Continue to Deployment →
+                </Button>
+              </div>
+            )}
+
             <div className="flex items-center justify-center gap-3 z-10">
               {!isCallActive ? (
                 <Button
@@ -1372,26 +1617,43 @@ interface CheckoutModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  billingCycle?: BillingCycle;
 }
 
 const PLAN_PRICES: Record<
   PlanTier,
-  { name: string; price: number; minutes: string }
+  {
+    name: string;
+    monthlyPrice: number;
+    annualMonthlyPrice: number;
+    annualTotal: number;
+    minutes: string;
+    overage: string;
+  }
 > = {
   starter: {
     name: "Starter Receptionist",
-    price: 99,
-    minutes: "400 Voice Mins/mo",
+    monthlyPrice: 99,
+    annualMonthlyPrice: 84,
+    annualTotal: 1008,
+    minutes: "350 Voice Mins/mo",
+    overage: "$0.30/min",
   },
   growth: {
     name: "Growth Autonomous",
-    price: 199,
-    minutes: "1,000 Voice Mins/mo",
+    monthlyPrice: 199,
+    annualMonthlyPrice: 169,
+    annualTotal: 2028,
+    minutes: "900 Voice Mins/mo",
+    overage: "$0.25/min",
   },
   enterprise: {
-    name: "Pro Multi-Line",
-    price: 399,
-    minutes: "2,500 Voice Mins/mo",
+    name: "Pro Enterprise",
+    monthlyPrice: 399,
+    annualMonthlyPrice: 339,
+    annualTotal: 4068,
+    minutes: "2,000 Voice Mins/mo",
+    overage: "$0.22/min",
   },
 };
 
@@ -1399,6 +1661,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   isOpen,
   onClose,
   onSuccess,
+  billingCycle = "monthly",
 }) => {
   const { businessName, planTier } = useOnboardingStore();
   const [cardNumber, setCardNumber] = useState("4242 •••• •••• 4242");
@@ -1408,6 +1671,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
 
   const selectedPlan = PLAN_PRICES[planTier];
+  const displayPrice =
+    billingCycle === "annual"
+      ? selectedPlan.annualMonthlyPrice
+      : selectedPlan.monthlyPrice;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1425,7 +1692,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       title="Activate Subscription & Provision Number"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-4 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 flex items-center justify-between gap-3">
           <div>
             <Badge variant="info" className="mb-1">
               14-Day Free Trial Included
@@ -1434,14 +1701,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {selectedPlan.name} Plan
             </h4>
             <p className="text-xs text-slate-400">
-              {selectedPlan.minutes} • Dedicated AI Number + Calendar Sync
+              {selectedPlan.minutes} • {selectedPlan.overage} overage • Calendar Sync
             </p>
           </div>
-          <div className="text-right">
+          <div className="text-right shrink-0">
             <span className="text-2xl font-extrabold text-white">
-              ${selectedPlan.price}
+              ${displayPrice}
             </span>
-            <span className="text-xs text-slate-400 block">/month</span>
+            <span className="text-xs text-slate-400 block">
+              /mo
+              {billingCycle === "annual" &&
+                ` • $${selectedPlan.annualTotal.toLocaleString()}/yr (15% off)`}
+            </span>
           </div>
         </div>
 
@@ -1500,7 +1771,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 const PLANS: {
   id: PlanTier;
   name: string;
-  price: string;
+  monthlyPrice: number;
+  annualMonthlyPrice: number;
+  annualTotal: number;
+  annualSavings: number;
   minutes: string;
   perks: string;
   badge?: string;
@@ -1508,24 +1782,35 @@ const PLANS: {
   {
     id: "starter",
     name: "Starter",
-    price: "$99/mo",
-    minutes: "400 Voice Mins (~160 Calls)",
-    perks: "Google Calendar Booking • Warm Transfers • $0.22/min overage",
+    monthlyPrice: 99,
+    annualMonthlyPrice: 84,
+    annualTotal: 1008,
+    annualSavings: 180,
+    minutes: "350 Voice Mins (~140 Calls)",
+    perks: "Google Calendar Booking • Warm Transfers • $0.30/min overage",
   },
   {
     id: "growth",
     name: "Growth",
-    price: "$199/mo",
-    minutes: "1,000 Voice Mins (~400 Calls)",
-    perks: "Multi-Dept Routing • SMS Reminders • $0.22/min overage",
+    monthlyPrice: 199,
+    annualMonthlyPrice: 169,
+    annualTotal: 2028,
+    annualSavings: 360,
+    minutes: "900 Voice Mins (~360 Calls)",
+    perks:
+      "Multi-Dept & DTMF Routing • SMS Reminders • $0.25/min overage",
     badge: "Most Popular",
   },
   {
     id: "enterprise",
     name: "Pro Enterprise",
-    price: "$399/mo",
-    minutes: "2,500 Voice Mins (~1,000 Calls)",
-    perks: "BYO SIP/PBX Trunk • Voice API Keys • $0.20/min overage",
+    monthlyPrice: 399,
+    annualMonthlyPrice: 339,
+    annualTotal: 4068,
+    annualSavings: 720,
+    minutes: "2,000 Voice Mins (~800 Calls)",
+    perks:
+      "BYO SIP/PBX Trunk • Voice API Keys • Priority LLMs • $0.22/min overage",
   },
 ];
 
@@ -1534,6 +1819,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
   const { updateUser, login } = useAdminStore();
   const { navigateTo } = useCallColleagueNavigation();
 
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisionError, setProvisionError] = useState<string | null>(null);
   const [showCheckout, setShowCheckout] = useState(false);
@@ -1602,12 +1888,41 @@ export const Step6CalendarAndPhone: React.FC = () => {
 
   useEffect(() => {
     if (
-      (state.telephonySetupType === "new_dedicated_number" ||
-        state.telephonySetupType === "call_forwarding") &&
-      !useByoTwilio
+      (state.telephonySetupType !== "new_dedicated_number" &&
+        state.telephonySetupType !== "call_forwarding") ||
+      useByoTwilio
     ) {
-      void runNumberSearch(state.phoneCountry, areaCode, numberType);
+      return;
     }
+    let cancelled = false;
+    api
+      .searchAvailableNumbers(state.phoneCountry, areaCode, numberType)
+      .then((res) => {
+        if (cancelled) return;
+        setAvailableNumbers(res.numbers || []);
+        setSearchMode(res.mode);
+        setRequiresBundle(Boolean(res.requiresBundle));
+        setSearchError(res.error || null);
+        if (res.numbers && res.numbers.length > 0) {
+          const stillExists = res.numbers.some(
+            (n) => n.phoneNumber === state.selectedPhoneNumber
+          );
+          if (!stillExists) {
+            state.setSelectedPhoneNumber(res.numbers[0].phoneNumber);
+          }
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSearchError(
+          err instanceof Error
+            ? err.message
+            : "Failed to search phone numbers."
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.telephonySetupType, state.phoneCountry, numberType, useByoTwilio]);
 
@@ -1649,6 +1964,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
       const response = await api.provisionAgent({
         businessName: state.businessName,
         industry: state.industry,
+        customIndustry:
+          state.industry === "custom" ? state.customIndustry.trim() : undefined,
         timezone: state.timezone,
         operatingHours: state.operatingHours,
         services: state.services,
@@ -1689,7 +2006,12 @@ export const Step6CalendarAndPhone: React.FC = () => {
         id: response.agentId,
         businessName: state.businessName,
         industry: state.industry,
+        customIndustry:
+          state.industry === "custom" ? state.customIndustry.trim() : undefined,
         virtualPhoneNumber: response.virtualPhoneNumber,
+        telephonySetupType: state.telephonySetupType,
+        forwardingNumber: state.forwardingNumber,
+        phoneCountry: state.phoneCountry,
         timezone: state.timezone,
         planTier: state.planTier,
         voicePersona: state.voicePersona,
@@ -2289,15 +2611,111 @@ export const Step6CalendarAndPhone: React.FC = () => {
               </div>
             </div>
           )}
+
+          {!useByoTwilio &&
+            state.telephonySetupType !== "sip_pbx_trunk" &&
+            (() => {
+              const step6CrossCountryDepts = state.departments.filter((d) =>
+                isCrossCountryTransfer(
+                  d.phoneNumber,
+                  state.phoneCountry,
+                  state.timezone
+                )
+              );
+              if (step6CrossCountryDepts.length === 0) return null;
+              return (
+                <div className="mt-4 p-4 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 text-xs text-amber-200">
+                    <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="text-white block">
+                        International Transfer Line Will Be Skipped on Managed{" "}
+                        {state.phoneCountry} Line
+                      </strong>
+                      Step 3 transfer line(s){" "}
+                      {step6CrossCountryDepts
+                        .map((d) => `${d.name} (${d.phoneNumber})`)
+                        .join(", ")}{" "}
+                      cross outside {COUNTRY_DIAL_PREFIX[state.phoneCountry]}. To
+                      protect against international toll charges, warm transfers
+                      to those numbers are blocked unless you use a domestic
+                      number or connect Bring Your Own Twilio.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => state.setStep(3)}
+                    >
+                      Edit Step 3
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setUseByoTwilio(true)}
+                    >
+                      Use BYO Twilio
+                    </Button>
+                  </div>
+                </div>
+              );
+            })()}
         </div>
 
         <div className="mb-6">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-3">
-            Select Monthly Subscription Plan (14-Day Free Trial)
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              Select Subscription Plan (14-Day Free Trial)
+            </label>
+
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-950 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setBillingCycle("monthly")}
+                className={cn(
+                  "px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer",
+                  billingCycle === "monthly"
+                    ? "bg-[#14B8A6] text-[#0F172A]"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("annual")}
+                className={cn(
+                  "px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center gap-1.5",
+                  billingCycle === "annual"
+                    ? "bg-[#14B8A6] text-[#0F172A]"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                Annual
+                <span
+                  className={cn(
+                    "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+                    billingCycle === "annual"
+                      ? "bg-[#0F172A]/20 text-[#0F172A]"
+                      : "bg-[#14B8A6]/15 text-[#14B8A6]"
+                  )}
+                >
+                  Save 15%
+                </span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {PLANS.map((plan) => {
               const isSelected = state.planTier === plan.id;
+              const activePrice =
+                billingCycle === "annual"
+                  ? plan.annualMonthlyPrice
+                  : plan.monthlyPrice;
               return (
                 <button
                   key={plan.id}
@@ -2318,9 +2736,22 @@ export const Step6CalendarAndPhone: React.FC = () => {
                   <p className="text-xs text-slate-400 font-medium">
                     {plan.name}
                   </p>
-                  <p className="text-xl font-extrabold text-white mt-0.5">
-                    {plan.price}
-                  </p>
+                  <div className="flex items-baseline gap-2 mt-0.5">
+                    <p className="text-xl font-extrabold text-white">
+                      ${activePrice}/mo
+                    </p>
+                    {billingCycle === "annual" && (
+                      <span className="text-xs text-slate-500 line-through">
+                        ${plan.monthlyPrice}
+                      </span>
+                    )}
+                  </div>
+                  {billingCycle === "annual" && (
+                    <p className="text-[11px] text-[#2DD4BF] mt-0.5">
+                      Billed ${plan.annualTotal.toLocaleString()}/yr • Save $
+                      {plan.annualSavings}/yr
+                    </p>
+                  )}
                   <p className="text-xs font-semibold text-[#14B8A6] mt-1">
                     {plan.minutes}
                   </p>
@@ -2331,6 +2762,15 @@ export const Step6CalendarAndPhone: React.FC = () => {
               );
             })}
           </div>
+
+          <p className="text-[11px] text-slate-400 mt-2.5">
+            Need extra minutes during busy weeks? Add prepaid Top-Up packs
+            anytime from the Admin Portal:{" "}
+            <span className="text-slate-200 font-medium">
+              100 mins ($25) • 250 mins ($59) • 500 mins ($110)
+            </span>{" "}
+            — 90-day rollover.
+          </p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-2 text-xs">
@@ -2392,6 +2832,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
         isOpen={showCheckout}
         onClose={() => setShowCheckout(false)}
         onSuccess={handleProvisionConfirm}
+        billingCycle={billingCycle}
       />
     </div>
   );
@@ -2428,6 +2869,7 @@ export const SuccessPage: React.FC = () => {
   const {
     businessName,
     industry,
+    customIndustry,
     timezone,
     planTier,
     operatingHours,
@@ -2528,6 +2970,8 @@ export const SuccessPage: React.FC = () => {
       id: provisionedAgentId || "usr_demo_01",
       businessName,
       industry,
+      customIndustry:
+        industry === "custom" ? customIndustry.trim() : undefined,
       virtualPhoneNumber: displayPhone,
       timezone,
       planTier,

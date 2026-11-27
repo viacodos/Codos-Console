@@ -2,6 +2,19 @@ export type IndustryType = "salon" | "clinic" | "travel" | "legal" | "custom";
 
 export type PlanTier = "starter" | "growth" | "enterprise";
 
+export type BillingCycle = "monthly" | "annual";
+
+export interface RechargePack {
+  id: string;
+  name: string;
+  minutes: number;
+  approxCalls: number;
+  price: number;
+  effectiveRate: string;
+  badge?: string;
+  description: string;
+}
+
 export type TelephonySetupType =
   | "new_dedicated_number"
   | "call_forwarding"
@@ -99,6 +112,7 @@ export interface CarrierForwardingGuide {
 export interface AgentProvisionPayload {
   businessName: string;
   industry: IndustryType;
+  customIndustry?: string;
   timezone: string;
   operatingHours: OperatingHour[];
   services: ServiceItem[];
@@ -161,9 +175,11 @@ export interface AdminUser {
   email: string;
   businessName: string;
   industry: IndustryType;
+  customIndustry?: string;
   virtualPhoneNumber: string;
   forwardingNumber?: string;
   telephonySetupType?: TelephonySetupType;
+  phoneCountry?: PhoneCountry;
   agentActive: boolean;
   planTier: PlanTier;
   timezone: string;
