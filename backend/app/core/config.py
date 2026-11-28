@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # CallColleague.ai (Vapi Voice AI + Telephony)
     VAPI_PRIVATE_API_KEY: Optional[str] = None
     VAPI_PUBLIC_KEY: Optional[str] = None
-    VAPI_WEBHOOK_SECRET: Optional[str] = "whsec_call_colleague_dev_secret"
+    VAPI_WEBHOOK_SECRET: Optional[str] = None
     APP_PUBLIC_URL: str = "http://localhost:8000"
     TWILIO_ACCOUNT_SID: Optional[str] = None
     TWILIO_AUTH_TOKEN: Optional[str] = None

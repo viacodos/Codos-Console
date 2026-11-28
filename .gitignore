@@ -110,6 +110,8 @@ config/master.key
 !.yarn/plugins
 !.yarn/releases
 !.yarn/versions
+.venv/
+venv/
 
 # =====================================================================
 # 4. NEXT.JS, BUILD & COVERAGE ARTIFACTS
