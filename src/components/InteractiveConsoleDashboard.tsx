@@ -5,11 +5,9 @@ import Image from "next/image";
 import { ViaCodosLogo } from "./ViaCodosLogo";
 import { SkyBeakAiWorkspace, SkyBeakSubView } from "./SkyBeakAiWorkspace";
 import { CallColleagueWorkspace } from "./CallColleagueWorkspace";
-import { ThumbsUpEmailWorkspace } from "./thumbs-up/ThumbsUpEmailWorkspace";
 import {
   LayoutDashboard,
   PhoneCall,
-  KeyRound,
   BrainCircuit,
   BarChart3,
   CreditCard,
@@ -28,7 +26,7 @@ import {
 } from "lucide-react";
 
 interface InteractiveConsoleDashboardProps {
-  initialTab?: "overview" | "voice" | "api" | "llm" | "analytics" | "billing";
+  initialTab?: "overview" | "voice" | "llm" | "analytics" | "billing";
   onReturnToLanding?: () => void;
 }
 
@@ -36,16 +34,11 @@ export const InteractiveConsoleDashboard: React.FC<
   InteractiveConsoleDashboardProps
 > = ({ initialTab = "overview", onReturnToLanding }) => {
   const [activeTab, setActiveTab] = useState<
-    "overview" | "voice" | "api" | "llm" | "analytics" | "billing"
+    "overview" | "voice" | "llm" | "analytics" | "billing"
   >(initialTab);
   const [skyBeakSubView, setSkyBeakSubView] =
     useState<SkyBeakSubView>("models");
   const [isLightTheme, setIsLightTheme] = useState(false);
-
-  // Kept only because the SkyBeak workspace prop below still calls this setter.
-  const [, setSelectedApiCategory] = useState<
-    "all" | "voice" | "gateway" | "llm" | "billing"
-  >("all");
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -247,12 +240,6 @@ export const InteractiveConsoleDashboard: React.FC<
                   badge: "Live",
                 },
                 {
-                  id: "api",
-                  label: "Thumbs Up API",
-                  icon: KeyRound,
-                  badge: null,
-                },
-                {
                   id: "llm",
                   label: "SkyBeak AI Models",
                   icon: BrainCircuit,
@@ -281,7 +268,6 @@ export const InteractiveConsoleDashboard: React.FC<
                         item.id as
                           | "overview"
                           | "voice"
-                          | "api"
                           | "llm"
                           | "analytics"
                           | "billing"
@@ -335,7 +321,7 @@ export const InteractiveConsoleDashboard: React.FC<
               </span>
             </div>
             <p className="text-[10px] text-[#F1F5F9]/70 leading-tight">
-              Single account governing all 3 Codos Console services.
+              Single account governing both Codos Console services.
             </p>
           </div>
         </aside>
@@ -347,13 +333,12 @@ export const InteractiveConsoleDashboard: React.FC<
             {[
               { id: "overview", label: "Overview" },
               { id: "voice", label: "Call Colleague" },
-              { id: "api", label: "Thumbs Up API" },
               { id: "llm", label: "Sky Beak LLM" },
             ].map((t) => (
               <button
                 key={t.id}
                 onClick={() =>
-                  setActiveTab(t.id as "overview" | "voice" | "api" | "llm")
+                  setActiveTab(t.id as "overview" | "voice" | "llm")
                 }
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   activeTab === t.id
@@ -377,12 +362,12 @@ export const InteractiveConsoleDashboard: React.FC<
                   Codos Console Overview
                 </h1>
                 <p className="text-xs sm:text-sm text-[#F1F5F9]/75 mt-1">
-                  Real-time status of your subscribed voice agents, API gateways, and Sky Beak LLM instances.
+                  Real-time status of your subscribed voice agents and Sky Beak LLM instances.
                 </p>
               </div>
 
-              {/* 4 Key Metrics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Key Metrics Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
                   <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
                     <span>Active Voice Calls</span>
@@ -395,21 +380,6 @@ export const InteractiveConsoleDashboard: React.FC<
                     <span>↑ 14% vs last hour</span>
                     <span className="text-[#F1F5F9]/40">•</span>
                     <span>72ms latency</span>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
-                    <span>Thumbs Up API Reqs</span>
-                    <KeyRound className="w-4 h-4 text-[#14B8A6]" />
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-                    2.84M
-                  </div>
-                  <div className="text-[11px] text-[#14B8A6] font-medium flex items-center gap-1">
-                    <span>99.998% Success</span>
-                    <span className="text-[#F1F5F9]/40">•</span>
-                    <span>14ms edge</span>
                   </div>
                 </div>
 
@@ -449,11 +419,11 @@ export const InteractiveConsoleDashboard: React.FC<
                     Subscribed Platform Services
                   </h2>
                   <span className="text-xs font-semibold text-[#14B8A6]">
-                    3 of 3 Active
+                    2 of 2 Active
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Service 1 Box */}
                   <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
                     <div className="space-y-3">
@@ -497,45 +467,6 @@ export const InteractiveConsoleDashboard: React.FC<
                   </div>
 
                   {/* Service 2 Box */}
-                  <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-white p-1 overflow-hidden shadow border border-black/10">
-                            <Image
-                              src="/assets/thumbs-up-api-logo.jpg"
-                              alt="Thumbs Up API Logo"
-                              width={40}
-                              height={40}
-                              className="object-contain w-full h-full"
-                            />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-bold text-[#F1F5F9]">
-                              Thumbs Up API
-                            </h3>
-                          </div>
-                        </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isLightTheme ? "bg-[#14213D]" : "bg-[#14B8A6]"
-                          }`}
-                        />
-                      </div>
-                      <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                        High-throughput secure developer API gateway, categorized REST/WSS endpoints &amp; rate limiting.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setActiveTab("api")}
-                      className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Open API Services Catalog</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Service 3 Box */}
                   <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -661,22 +592,13 @@ export const InteractiveConsoleDashboard: React.FC<
           )}
 
           {/* ========================================================
-              VIEW 3: THUMBS UP API — ThumbsUp Email (src/components/thumbs-up/)
-             ======================================================== */}
-          {activeTab === "api" && <ThumbsUpEmailWorkspace />}
-
-          {/* ========================================================
-              VIEW 4: SKYBEAK AI SUITE (MODELS, INDUSTRY, CHATBOT & CUSTOM TRAINING)
+              VIEW 3: SKYBEAK AI SUITE (MODELS, INDUSTRY, CHATBOT & CUSTOM TRAINING)
              ======================================================== */}
           {activeTab === "llm" && (
             <SkyBeakAiWorkspace
               key={skyBeakSubView}
               initialSubView={skyBeakSubView}
               isLightTheme={isLightTheme}
-              onOpenApiCatalog={() => {
-                setSelectedApiCategory("llm");
-                setActiveTab("api");
-              }}
             />
           )}
 

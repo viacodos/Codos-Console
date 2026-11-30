@@ -2,13 +2,13 @@
 
 import React from "react";
 import { ViaCodosLogo } from "./ViaCodosLogo";
-import { ShieldCheck, PhoneCall, KeyRound, BrainCircuit } from "lucide-react";
+import { ShieldCheck, PhoneCall, BrainCircuit } from "lucide-react";
 import { ScrollCloudReveal } from "./ScrollCloudReveal";
 
 export const SeoFooter: React.FC = () => {
   const handleServiceLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
-    targetId: "voice-service" | "api-service" | "llm-service"
+    targetId: "voice-service" | "llm-service"
   ) => {
     e.preventDefault();
     window.dispatchEvent(
@@ -45,7 +45,7 @@ export const SeoFooter: React.FC = () => {
           >
             <ViaCodosLogo size="md" />
             <p className="text-xs text-[#F1F5F9]/60 max-w-sm leading-relaxed">
-              Codos Console by <strong className="text-[#F1F5F9]">Via Codos (PVT) LTD</strong> is the leading unified SaaS platform providing autonomous Call Colleagues, high-throughput Thumbs Up APIs, and Sky Beak LLM routing.
+              Codos Console by <strong className="text-[#F1F5F9]">Via Codos (PVT) LTD</strong> provides autonomous Call Colleagues and Sky Beak LLM routing.
             </p>
             <div className="flex items-center gap-3 pt-2 text-xs text-[#F1F5F9]/80">
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F1F5F9]/5 border border-[#F1F5F9]/10">
@@ -78,16 +78,6 @@ export const SeoFooter: React.FC = () => {
                 >
                   <PhoneCall className="w-3.5 h-3.5 text-[#14B8A6]" />
                   <span>AI Call Colleague</span>
-                </a>
-              </li>
-              <li>
-                <a
-                  href="#api-service"
-                  onClick={(e) => handleServiceLinkClick(e, "api-service")}
-                  className="hover:text-[#14B8A6] transition-colors flex items-center gap-1.5"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-[#14B8A6]" />
-                  <span>Thumbs Up API</span>
                 </a>
               </li>
               <li>
@@ -194,7 +184,7 @@ export const SeoFooter: React.FC = () => {
           className="pt-8 border-t border-[#F1F5F9]/10 flex flex-col sm:flex-row items-center justify-between text-xs text-[#F1F5F9]/50 gap-4"
         >
           <p>
-            &copy; 2026 Via Codos (PVT) LTD. All rights reserved. Codos Console, AI Call Colleague, and Thumbs Up API are registered trademarks.
+            &copy; 2026 Via Codos (PVT) LTD. All rights reserved. Codos Console and AI Call Colleague are registered trademarks.
           </p>
           <div className="flex items-center gap-4">
             <span>Unified SaaS Platform</span>

@@ -49,7 +49,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems = [
     { label: "Services", href: "#services" },
     { label: "Call Colleague", href: "#voice-service" },
-    { label: "Thumbs Up API", href: "#api-service" },
     { label: "Sky Beak LLM", href: "#llm-service" },
     { label: "Console", href: "/console" },
     { label: "Model Hub", href: "/models" },
@@ -74,7 +73,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
     const isServiceCard =
       targetId === "voice-service" ||
-      targetId === "api-service" ||
       targetId === "llm-service";
 
     // Notify ServicesSection which card (if any) was explicitly selected
@@ -84,8 +82,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       })
     );
 
-    // On desktop (>= 1024px), all 3 service cards sit side-by-side inside #services.
-    // Scrolling to #services aligns the section title and all 3 cards cleanly below the navbar.
+    // On desktop (>= 1024px), both service cards sit side-by-side inside #services.
+    // Scrolling to #services aligns the section title and both cards below the navbar.
     if (isServiceCard && window.innerWidth >= 1024) {
       const servicesSection = document.getElementById("services");
       if (servicesSection) {
@@ -238,7 +236,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   isLight ? "bg-[#14213D]" : "bg-[#14B8A6]"
                 }`}
               />
-              All 3 Services Online
+              Both Services Online
             </span>
           </div>
 

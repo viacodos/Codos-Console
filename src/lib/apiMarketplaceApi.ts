@@ -78,31 +78,6 @@ function endpoint(
 
 const firstPartyApis: MarketplaceApi[] = [
   {
-    id: "via-thumbs-up",
-    slug: "thumbs-up-api",
-    name: "Thumbs Up API",
-    tagline: "Secure API gateway, keys, and request policies",
-    description: "Via Codos API gateway services for scoped key management, signed webhooks, and tenant-level rate limits.",
-    providerType: "via_codos",
-    developerName: "Via Codos",
-    developerVerified: true,
-    supportContact: "support@viacodos.com",
-    category: "Developer Tools",
-    version: "v1.5",
-    baseUrl: "https://api.viacodos.com/v1",
-    authMethod: "API Key",
-    uptimeSla: 99.99,
-    avgLatencyMs: 18,
-    rateLimitRpm: 3000,
-    endpoints: [
-      endpoint("keys-list", "GET", "/gateway/keys", "List active scoped API keys.", undefined, undefined, { keys: [{ id: "key_01", prefix: "sk_live", active: true }] }),
-      endpoint("keys-rotate", "POST", "/gateway/keys/rotate", "Rotate an API key with a configurable grace period.", { type: "object", required: ["key_id"], properties: { key_id: { type: "string" }, grace_period_seconds: { type: "integer" }, scopes: { type: "array", items: { type: "string" } } } }, { key_id: "key_live_01", grace_period_seconds: 3600, scopes: ["api:read"] }, { status: "rotated", key_id: "key_live_02", expires_in: 3600 }),
-      endpoint("ratelimit-create", "POST", "/gateway/policies/ratelimit", "Create a token-bucket rate limit policy.", { type: "object", required: ["service", "requests_per_second"], properties: { service: { type: "string" }, requests_per_second: { type: "integer" }, burst_capacity: { type: "integer" } } }, { service: "orders", requests_per_second: 500, burst_capacity: 800 }, { policy_id: "pol_01", active: true }),
-    ],
-    pricingPlans: plans("$0.001 / request", 3000, 100000),
-    status: "Published",
-  },
-  {
     id: "via-call-colleague",
     slug: "call-colleague-api",
     name: "Call Colleague Telephony & Agent API",
@@ -417,7 +392,7 @@ export async function getMarketplaceApis(): Promise<MarketplaceApi[]> {
   if (!marketplaceBackendAvailable) {
     for (const api of normalizeLocalMarketplaceApis()) bySlug.set(api.slug, api);
   }
-  return Array.from(bySlug.values()).map((api) => ({
+  return Array.from(bySlug.values()).filter((api) => api.slug !== "thumbs-up-api").map((api) => ({
     ...api,
     baseUrl: `${apiV1BaseUrl}/gateway/${api.slug}`,
   }));
