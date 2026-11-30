@@ -81,7 +81,7 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold ${api.providerType === "via_codos" ? "bg-[#14B8A6] text-[#0F172A]" : "bg-[#1E293B] border border-[#F1F5F9]/12"}`}>{api.providerType === "via_codos" ? "Via Codos Official" : `Verified · ${api.developerName}`}</span>
+                <span className="text-[10px] px-2.5 py-1 rounded-full font-bold bg-[#14B8A6] text-[#0F172A]">Via Codos Official</span>
                 {api.developerVerified && <BadgeCheck className="w-4 h-4 text-[#14B8A6]" />}
                 <span className="text-[10px] px-2 py-1 rounded-full border border-[#F1F5F9]/12">{api.version}</span>
               </div>
@@ -121,7 +121,7 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
                 <a href={`mailto:${api.supportContact}`} className="inline-flex items-center gap-1 text-xs text-[#14B8A6]">Contact {api.developerName} support <ExternalLink className="w-3 h-3" /></a>
                 <p className="text-[10px] text-[#CBD5E1]/70">Terms and data handling are provided by the API publisher and the CODOS platform agreement.</p>
               </section>
-              <aside className="glass-panel rounded-2xl p-5 h-fit"><p className="text-[10px] uppercase tracking-wider text-[#CBD5E1]/70">Provider</p><p className="mt-2 text-sm font-bold">{api.developerName}</p><p className="mt-1 text-xs text-[#CBD5E1]">{api.providerType === "via_codos" ? "Via Codos Official" : "Verified developer"}</p><div className="mt-4 border-t border-[#F1F5F9]/10 pt-4"><p className="text-[10px] text-[#CBD5E1]">Support</p><a className="mt-1 block text-xs text-[#14B8A6] break-all" href={`mailto:${api.supportContact}`}>{api.supportContact}</a></div></aside>
+              <aside className="glass-panel rounded-2xl p-5 h-fit"><p className="text-[10px] uppercase tracking-wider text-[#CBD5E1]/70">Provider</p><p className="mt-2 text-sm font-bold">{api.developerName}</p><p className="mt-1 text-xs text-[#CBD5E1]">Via Codos Official</p><div className="mt-4 border-t border-[#F1F5F9]/10 pt-4"><p className="text-[10px] text-[#CBD5E1]">Support</p><a className="mt-1 block text-xs text-[#14B8A6] break-all" href={`mailto:${api.supportContact}`}>{api.supportContact}</a></div></aside>
             </div>
           )}
         </div>
