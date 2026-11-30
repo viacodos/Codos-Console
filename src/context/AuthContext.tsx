@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { clearServiceErrors, reportServiceError, type ServiceType } from "@/lib/serviceErrorState";
 
 export type Profile = { id: string; full_name: string; email: string; country: string; contact_number: string; auth_provider: "email" | "google"; role: "user" | "admin"; account_status: "active" | "suspended"; created_at: string };
 export type Service = { service_type: "skybeak" | "call_colleague"; status: "active" | "pending_billing"; plan: string; api_key_prefix: string | null; created_at: string };
@@ -9,6 +10,12 @@ export type Dashboard = { profile: Profile; role: Profile["role"]; services: Par
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
 const TOKEN_KEY = "codos_access_token";
 const PROFILE_KEY = "codos_profile";
+
+function serviceForPath(path: string): ServiceType | null {
+  if (path.startsWith("/skybeak") || path.startsWith("/users/me/onboard/skybeak") || path.startsWith("/users/me/service-key/skybeak")) return "skybeak";
+  if (path.startsWith("/voice") || path.startsWith("/users/me/onboard/call_colleague") || path.startsWith("/users/me/service-key/call_colleague") || path.startsWith("/users/me/call-colleague-draft")) return "call_colleague";
+  return null;
+}
 
 function tokenIsCurrent(value: string): boolean {
   try {
@@ -27,7 +34,7 @@ function cachedProfile(): Profile | null {
   } catch { return null; }
 }
 
-type AuthState = { user: Profile | null; dashboard: Dashboard | null; token: string | null; loading: boolean; isAuthenticated: boolean; login: (email: string, password: string) => Promise<void>; register: (values: { full_name: string; email: string; password: string; country: string; contact_number: string }) => Promise<void>; googleSignIn: (credential: string) => Promise<void>; logout: () => void; refresh: () => Promise<void>; validateSession: () => Promise<boolean>; request: (path: string, init?: RequestInit) => Promise<Response> };
+type AuthState = { user: Profile | null; dashboard: Dashboard | null; token: string | null; loading: boolean; isAuthenticated: boolean; authRecoveryRequired: boolean; showAuthRecovery: () => void; login: (email: string, password: string) => Promise<void>; register: (values: { full_name: string; email: string; password: string; country: string; contact_number: string }) => Promise<void>; googleSignIn: (credential: string) => Promise<void>; logout: () => void; refresh: () => Promise<void>; validateSession: () => Promise<boolean>; request: (path: string, init?: RequestInit) => Promise<Response> };
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -35,8 +42,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authRecoveryRequired, setAuthRecoveryRequired] = useState(false);
 
-  const clear = useCallback(() => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(PROFILE_KEY); setToken(null); setUser(null); setDashboard(null); }, []);
+  const clear = useCallback(() => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(PROFILE_KEY); setToken(null); setUser(null); setDashboard(null); setAuthRecoveryRequired(false); clearServiceErrors(); }, []);
   const loadDashboard = useCallback(async (accessToken: string) => {
     const response = await fetch(`${API}/users/me/dashboard`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
     if (!response.ok) {
@@ -65,20 +73,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(TOKEN_KEY, result.access_token);
     setToken(result.access_token);
     setUser(result.user as Profile);
+    setAuthRecoveryRequired(false);
+    clearServiceErrors();
     localStorage.setItem(PROFILE_KEY, JSON.stringify(result.user));
     try { await loadDashboard(result.access_token); }
     catch (error) { if (!localStorage.getItem(TOKEN_KEY)) throw error; }
   };
-  const request = useCallback((path: string, init: RequestInit = {}) => {
+  const request = useCallback(async (path: string, init: RequestInit = {}) => {
     const accessToken = localStorage.getItem(TOKEN_KEY);
-    return fetch(`${API}${path}`, { ...init, headers: { ...init.headers, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, cache: "no-store" });
+    const service = serviceForPath(path);
+    try {
+      const response = await fetch(`${API}${path}`, { ...init, headers: { ...init.headers, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, cache: "no-store" });
+      if (response.status === 401) setAuthRecoveryRequired(true);
+      if (service && !response.ok) reportServiceError(service);
+      return response;
+    } catch (error) {
+      setAuthRecoveryRequired(true);
+      if (service) reportServiceError(service);
+      throw error;
+    }
   }, []);
   const validateSession = useCallback(async () => {
     const accessToken = localStorage.getItem(TOKEN_KEY);
     if (!accessToken || !tokenIsCurrent(accessToken)) { if (accessToken) clear(); return false; }
     try { await loadDashboard(accessToken); return true; } catch { return Boolean(localStorage.getItem(TOKEN_KEY) && user); }
   }, [clear, loadDashboard, user]);
-  return <AuthContext.Provider value={{ user, dashboard, token, loading, isAuthenticated: Boolean(user && token && !loading), login: (email, password) => authenticate("/auth/login", { email, password }), register: values => authenticate("/auth/signup", values), googleSignIn: credential => authenticate("/auth/google", { credential }), logout: clear, refresh: async () => { const accessToken = localStorage.getItem(TOKEN_KEY); if (accessToken) await loadDashboard(accessToken); }, validateSession, request }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, dashboard, token, loading, isAuthenticated: Boolean(user && token && !loading), authRecoveryRequired, showAuthRecovery: () => setAuthRecoveryRequired(true), login: (email, password) => authenticate("/auth/login", { email, password }), register: values => authenticate("/auth/signup", values), googleSignIn: credential => authenticate("/auth/google", { credential }), logout: clear, refresh: async () => { const accessToken = localStorage.getItem(TOKEN_KEY); if (accessToken) await loadDashboard(accessToken); }, validateSession, request }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

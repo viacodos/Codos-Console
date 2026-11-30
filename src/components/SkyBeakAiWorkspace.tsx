@@ -14,6 +14,7 @@ import Image from "next/image";
 import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
 import { useAuth } from "@/context/AuthContext";
+import { reportServiceError } from "@/lib/serviceErrorState";
 import {
   AlertCircle,
   ArrowLeft,
@@ -235,6 +236,9 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
   const topRef = useRef<HTMLDivElement>(null);
 
   const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (error || !online) reportServiceError("skybeak");
+  }, [error, online]);
   // Reload the catalog and "My models" (after creating or generating a model)
   const loadAll = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -334,7 +338,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <ServiceSessionAction serviceName="SkyBeak" />
+          <ServiceSessionAction serviceName="SkyBeak" serviceType="skybeak" />
           <Btn size="sm" variant={screen.name === "home" ? "primary" : "secondary"} onClick={() => go(HOME)}>
             <Bot className="w-3.5 h-3.5" /> My models
           </Btn>

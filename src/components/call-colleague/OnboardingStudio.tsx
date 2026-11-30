@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { reportServiceError } from "@/lib/serviceErrorState";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
 import { saveServiceSelection, saveCallColleagueDraft, needsAuthentication } from "@/lib/serviceOnboarding";
 import { CallColleaguePlanModal } from "./CallColleaguePlanModal";
@@ -1351,6 +1352,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
       await refresh();
       setCheckoutNotice("Your Call Colleague plan and setup are saved. Billing via Polar.sh will be enabled at launch. Voice activation will follow once Vapi is configured.");
     } catch (error) {
+      reportServiceError("call_colleague");
       setProvisionErrorNeedsAuth(needsAuthentication(error));
       setProvisionError(
         error instanceof Error

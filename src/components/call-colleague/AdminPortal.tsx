@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { callColleagueFetch } from "@/lib/serviceErrorState";
 import {
   PhoneIncoming,
   Copy,
@@ -618,7 +619,7 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
     const apiBase =
       process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
     try {
-      await fetch(`${apiBase}/appointments/${encodeURIComponent(apt.id)}`, {
+      await callColleagueFetch(`${apiBase}/appointments/${encodeURIComponent(apt.id)}`, {
         method: "POST",
       });
     } catch {

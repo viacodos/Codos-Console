@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { callColleagueFetch } from "@/lib/serviceErrorState";
 import {
   AdminUser,
   AppointmentItem,
@@ -222,8 +223,8 @@ export const CallColleagueProvider: React.FC<{
 
   const loadTenantActivity = async (tenantId: string, isCancelled?: () => boolean) => {
     const [callsRes, apptsRes] = await Promise.all([
-      fetch(`${API_BASE_URL}/calls?tenantId=${encodeURIComponent(tenantId)}`),
-      fetch(`${API_BASE_URL}/appointments?tenantId=${encodeURIComponent(tenantId)}`),
+      callColleagueFetch(`${API_BASE_URL}/calls?tenantId=${encodeURIComponent(tenantId)}`),
+      callColleagueFetch(`${API_BASE_URL}/appointments?tenantId=${encodeURIComponent(tenantId)}`),
     ]);
     if (isCancelled?.()) return;
     if (callsRes.ok) {
@@ -244,7 +245,7 @@ export const CallColleagueProvider: React.FC<{
 
   const pushTenantUpdates = (tenantId: string, updates: Partial<AdminUser>) => {
     setVapiSyncStatus("syncing");
-    fetch(`${API_BASE_URL}/agents/${encodeURIComponent(tenantId)}`, {
+    callColleagueFetch(`${API_BASE_URL}/agents/${encodeURIComponent(tenantId)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(updates),
@@ -277,7 +278,7 @@ export const CallColleagueProvider: React.FC<{
     let active = true;
     const loadPersistedState = async () => {
       try {
-        const agentsRes = await fetch(`${API_BASE_URL}/agents`);
+        const agentsRes = await callColleagueFetch(`${API_BASE_URL}/agents`);
         if (!active) return;
         let selectedId = DEFAULT_ADMIN_USER.id;
         if (agentsRes.ok) {
@@ -573,7 +574,7 @@ export const CallColleagueProvider: React.FC<{
       setAppointments((prev) =>
         prev.map((apt) => (apt.id === id ? { ...apt, status } : apt))
       );
-      fetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
+      callColleagueFetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
@@ -588,7 +589,7 @@ export const CallColleagueProvider: React.FC<{
             : apt
         )
       );
-      fetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
+      callColleagueFetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dateTime: newDateTime }),
@@ -599,7 +600,7 @@ export const CallColleagueProvider: React.FC<{
       const currentUser = user || DEFAULT_ADMIN_USER;
       void (async () => {
         try {
-          const res = await fetch(`${API_BASE_URL}/calls`, {
+          const res = await callColleagueFetch(`${API_BASE_URL}/calls`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tenantId: currentUser.id }),

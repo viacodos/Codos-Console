@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
 import { useAuth } from "@/context/AuthContext";
+import { callColleagueFetch } from "@/lib/serviceErrorState";
 import {
   PhoneCall,
   LayoutDashboard,
@@ -82,7 +83,7 @@ function DeveloperApiDrawer() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/voice/keys`)
+    callColleagueFetch(`${API_BASE_URL}/voice/keys`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { keys?: ColleagueApiKey[] } | null) => {
         if (active && data?.keys && Array.isArray(data.keys)) {
@@ -135,7 +136,7 @@ function DeveloperApiDrawer() {
 
   const handleRevokeKey = async (id: string) => {
     setApiKeys((prev) => prev.filter((k) => k.id !== id));
-    fetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
+    callColleagueFetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     }).catch(() => {});
   };
@@ -367,7 +368,7 @@ function CallColleagueInnerWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <ServiceSessionAction serviceName="Call Colleague" />
+          <ServiceSessionAction serviceName="Call Colleague" serviceType="call_colleague" />
           <button
             type="button"
             onClick={() => {
