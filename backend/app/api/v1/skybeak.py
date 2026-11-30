@@ -25,8 +25,10 @@ from app.core.database import get_db
 from app.core.security import (
     encrypt_secret,
     generate_skybeak_api_key,
+    get_current_active_user,
     hash_api_key,
 )
+from app.models.user import User
 from app.models.skybeak import (
     ApiKey,
     BaseModelCatalog,
@@ -52,11 +54,9 @@ router = APIRouter(prefix="/skybeak", tags=["SkyBeak AI Platform"])
 # Tenant / User Isolation Dependency (#24)
 # ---------------------------------------------------------------------------
 async def get_current_user_id(
-    x_user_id: Optional[str] = Header(default="demo-enterprise-user", alias="X-User-Id")
+    user: User = Depends(get_current_active_user),
 ) -> str:
-    if not x_user_id or not x_user_id.strip():
-        raise HTTPException(status_code=401, detail="Missing X-User-Id header")
-    return x_user_id.strip()
+    return user.id
 
 
 async def _get_owned_model(

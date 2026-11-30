@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Vapi from "@vapi-ai/web";
+import { callColleagueFetch } from "@/lib/serviceErrorState";
 import { useOnboardingStore } from "./CallColleagueContext";
 import { VOICE_PERSONAS } from "./industryTemplates";
 import { AgentProvisionPayload, ProvisionResponse } from "./types";
@@ -407,7 +408,7 @@ export interface ProvisioningStepResult {
 }
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
 
 export const api = {
   provisionAgent: async (
@@ -417,9 +418,9 @@ export const api = {
     onStepUpdate?.("supabase_tenant");
     onStepUpdate?.("vapi_assistant");
 
-    const response = await fetch(`${API_BASE_URL}/agents/provision`, {
+    const response = await callColleagueFetch(`${API_BASE_URL}/agents/provision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(localStorage.getItem("codos_access_token") ? { Authorization: `Bearer ${localStorage.getItem("codos_access_token")}` } : {}) },
       body: JSON.stringify(payload),
     });
 
@@ -450,7 +451,7 @@ export const api = {
   }> => {
     const params = new URLSearchParams({ country, numberType });
     if (areaCode.trim()) params.set("areaCode", areaCode.trim());
-    const response = await fetch(
+    const response = await callColleagueFetch(
       `${API_BASE_URL}/telephony/numbers/search?${params.toString()}`
     );
     if (!response.ok) {
@@ -462,7 +463,7 @@ export const api = {
   triggerOtpVerification: async (
     phoneNumber: string
   ): Promise<{ sent: boolean; demoCode?: string }> => {
-    const response = await fetch(`${API_BASE_URL}/telephony/otp`, {
+    const response = await callColleagueFetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "send", phoneNumber }),
@@ -474,7 +475,7 @@ export const api = {
     phoneNumber: string,
     code: string
   ): Promise<{ verified: boolean }> => {
-    const response = await fetch(`${API_BASE_URL}/telephony/otp`, {
+    const response = await callColleagueFetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "verify", phoneNumber, code }),
@@ -484,7 +485,7 @@ export const api = {
 };
 
 const CC_API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
 
 /**
  * Real per-tenant Google Calendar OAuth (server-side code flow).
@@ -499,7 +500,7 @@ export const useGoogleAuth = () => {
     setIsConnecting(true);
     setAuthError(null);
     try {
-      const res = await fetch(
+      const res = await callColleagueFetch(
         `${CC_API_BASE}/integrations/google/connect?agentId=${encodeURIComponent(agentId)}`
       );
       const data = await res.json();
@@ -516,7 +517,7 @@ export const useGoogleAuth = () => {
   const disconnectGoogleCalendar = useCallback(async (agentId: string) => {
     setAuthError(null);
     try {
-      const res = await fetch(
+      const res = await callColleagueFetch(
         `${CC_API_BASE}/integrations/google/${encodeURIComponent(agentId)}`,
         { method: "DELETE" }
       );
@@ -592,7 +593,7 @@ export const useVapiWeb = (voiceName: string = "Sophia") => {
 
         let assistantDto: Record<string, unknown> | null = null;
         try {
-          const res = await fetch(`${API_BASE_URL}/agents/sandbox-config`, {
+          const res = await callColleagueFetch(`${API_BASE_URL}/agents/sandbox-config`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

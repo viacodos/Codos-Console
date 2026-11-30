@@ -15,6 +15,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.security import get_current_active_user
+from app.models.user import User, UserServiceSubscription
 from app.models.call_colleague import (
     CcAppointment,
     CcCallLog,
@@ -185,7 +187,14 @@ async def list_agents(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/agents/provision", status_code=status.HTTP_201_CREATED)
-async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
+async def provision_agent(request: Request, db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_active_user)):
+    subscription = await db.scalar(select(UserServiceSubscription).where(
+        UserServiceSubscription.user_id == user.id,
+        UserServiceSubscription.service_type == "call_colleague",
+        UserServiceSubscription.status == "active"))
+    if subscription is None:
+        raise HTTPException(status_code=403, detail="An active Call Colleague subscription is required")
     payload = await request.json()
     business_name = (payload.get("businessName") or "").strip()
     if not business_name:
@@ -274,8 +283,8 @@ async def provision_agent(request: Request, db: AsyncSession = Depends(get_db)):
 
     tenant = CcTenant(
         id=agent_id,
-        user_id=agent_id,
-        email="owner@yourbusiness.com",
+        user_id=user.id,
+        email=user.email,
         business_name=business_name,
         industry=payload.get("industry", "salon"),
         timezone=payload.get("timezone", "America/New_York"),

@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
+import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
+import { useAuth } from "@/context/AuthContext";
+import { callColleagueFetch } from "@/lib/serviceErrorState";
 import {
   PhoneCall,
   LayoutDashboard,
@@ -64,9 +68,12 @@ const INITIAL_API_KEYS: ColleagueApiKey[] = [
 ];
 
 const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
 
 function DeveloperApiDrawer() {
+  const { request, validateSession } = useAuth();
+  const [saveError, setSaveError] = useState("");
+  const [authOpen, setAuthOpen] = useState(false);
   const { businessName, voicePersona, virtualPhoneNumber } =
     useOnboardingStore();
   const [apiKeys, setApiKeys] = useState<ColleagueApiKey[]>(INITIAL_API_KEYS);
@@ -76,7 +83,7 @@ function DeveloperApiDrawer() {
 
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/voice/keys`)
+    callColleagueFetch(`${API_BASE_URL}/voice/keys`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { keys?: ColleagueApiKey[] } | null) => {
         if (active && data?.keys && Array.isArray(data.keys)) {
@@ -97,14 +104,15 @@ function DeveloperApiDrawer() {
 
   const handleCreateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const nextNum = apiKeys.length + 1;
+    setSaveError("");
+    if (!await validateSession()) { setAuthOpen(true); return; }
     const label =
       newKeyLabel.trim() ||
-      `${businessName || "CallColleague"} Voice Key #${nextNum}`;
+      `${businessName || "CallColleague"} Voice Key #${apiKeys.length + 1}`;
     const agentLabel = `${businessName} (${voicePersona.name})`;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/voice/keys`, {
+      const res = await request("/voice/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: label, agentName: agentLabel }),
@@ -119,31 +127,16 @@ function DeveloperApiDrawer() {
         handleCopyKey(data.key.id, data.plainSecret || data.key.keySecret);
         return;
       }
-    } catch {
-      // Fall back to local key creation if request fails
+      if (res.status === 401 || res.status === 403) setAuthOpen(true);
+      throw new Error(`Could not save the API key (${res.status}).`);
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : "Could not save the API key.");
     }
-
-    const fallbackEntry: ColleagueApiKey = {
-      id: `cc-key-${Date.now()}`,
-      name: label,
-      agentName: agentLabel,
-      keySecret: `API KEY ${nextNum}`,
-      scopes: [
-        "voice:inbound-sip",
-        "voice:vapi-assistant",
-        "calendar:google-sync",
-      ],
-      webhookUrl: "https://api.viacodos.com/v1/webhooks/call-colleague",
-      created: "Just now",
-    };
-    setApiKeys((prev) => [fallbackEntry, ...prev]);
-    setNewKeyLabel("");
-    handleCopyKey(fallbackEntry.id, fallbackEntry.keySecret);
   };
 
   const handleRevokeKey = async (id: string) => {
     setApiKeys((prev) => prev.filter((k) => k.id !== id));
-    fetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
+    callColleagueFetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     }).catch(() => {});
   };
@@ -170,6 +163,8 @@ const session = await agent.calls.dispatch({
 
   return (
     <div className="space-y-6">
+      {saveError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">{saveError} <button onClick={() => setAuthOpen(true)} className="ml-2 font-bold underline">Login / Sign Up to Save</button></div>}
+      <ServiceAuthModal open={authOpen} serviceName="Call Colleague" onClose={() => setAuthOpen(false)} />
       <Card>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
@@ -373,6 +368,7 @@ function CallColleagueInnerWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ServiceSessionAction serviceName="Call Colleague" serviceType="call_colleague" />
           <button
             type="button"
             onClick={() => {

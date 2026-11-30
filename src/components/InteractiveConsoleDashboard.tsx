@@ -2,14 +2,17 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
+import { UserWorkspaceDashboard } from "./UserWorkspaceDashboard";
+import { SignOutButton } from "./SignOutButton";
 import { ViaCodosLogo } from "./ViaCodosLogo";
 import { SkyBeakAiWorkspace, SkyBeakSubView } from "./SkyBeakAiWorkspace";
 import { CallColleagueWorkspace } from "./CallColleagueWorkspace";
-import { ThumbsUpEmailWorkspace } from "./thumbs-up/ThumbsUpEmailWorkspace";
 import {
   LayoutDashboard,
   PhoneCall,
-  KeyRound,
   BrainCircuit,
   BarChart3,
   CreditCard,
@@ -25,31 +28,41 @@ import {
   Building2,
   MessageSquare,
   UploadCloud,
+  UserRound,
 } from "lucide-react";
 
+type ConsoleTab = "overview" | "profile" | "voice" | "llm" | "analytics" | "billing";
+
 interface InteractiveConsoleDashboardProps {
-  initialTab?: "overview" | "voice" | "api" | "llm" | "analytics" | "billing";
+  initialTab?: ConsoleTab;
   onReturnToLanding?: () => void;
 }
 
 export const InteractiveConsoleDashboard: React.FC<
   InteractiveConsoleDashboardProps
 > = ({ initialTab = "overview", onReturnToLanding }) => {
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "voice" | "api" | "llm" | "analytics" | "billing"
-  >(initialTab);
+  const [activeTab, setActiveTab] = useState<ConsoleTab>(initialTab);
   const [skyBeakSubView, setSkyBeakSubView] =
     useState<SkyBeakSubView>("models");
   const [isLightTheme, setIsLightTheme] = useState(false);
-
-  // Kept only because the SkyBeak workspace prop below still calls this setter.
-  const [, setSelectedApiCategory] = useState<
-    "all" | "voice" | "gateway" | "llm" | "billing"
-  >("all");
+  const { user } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    const hashTab = window.location.hash.slice(1);
+    setActiveTab(initialTab !== "profile" && ["voice", "llm", "analytics", "billing"].includes(hashTab) ? hashTab as ConsoleTab : initialTab);
   }, [initialTab]);
+
+  const selectTab = (tab: ConsoleTab) => {
+    if (tab === "profile") {
+      router.push(user?.role === "admin" ? "/admin/workspace" : "/console/profile");
+    } else if (pathname === "/console/profile") {
+      router.push(tab === "overview" ? "/console" : `/console#${tab}`);
+    } else {
+      setActiveTab(tab);
+    }
+  };
 
   useEffect(() => {
     const checkTheme = () => {
@@ -128,7 +141,7 @@ export const InteractiveConsoleDashboard: React.FC<
     >
       {/* Top Header Bar */}
       <header
-        className={`h-16 border-b px-4 sm:px-6 flex items-center justify-between backdrop-blur-md sticky top-0 z-40 transition-colors duration-300 ${
+        className={`h-16 border-b px-3 sm:px-6 flex items-center justify-between backdrop-blur-md sticky top-0 z-40 transition-colors duration-300 ${
           isLightTheme
             ? "bg-[#FFFFFF] border-[#0B0B0C]/12"
             : "bg-[#090E1A]/95 border-[#F1F5F9]/12"
@@ -152,7 +165,7 @@ export const InteractiveConsoleDashboard: React.FC<
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           {/* System status pill */}
           <div
             className={`hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
@@ -192,17 +205,21 @@ export const InteractiveConsoleDashboard: React.FC<
             )}
           </button>
 
+          <SignOutButton className={isLightTheme ? "border border-[#14213D]/20 bg-[#14213D]/10 text-[#14213D] hover:bg-[#14213D]/20" : "border border-[#14B8A6]/35 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
+
           {onReturnToLanding && (
             <button
               onClick={onReturnToLanding}
-              className="codos-cta-btn px-3.5 py-1.5 rounded-full bg-[#14B8A6] text-[#0F172A] text-xs font-bold transition-all cursor-pointer"
+              aria-label="Exit to Landing"
+              className="codos-cta-btn grid h-8 w-8 place-items-center rounded-full bg-[#14B8A6] text-[#0F172A] text-xs font-bold transition-all cursor-pointer sm:h-auto sm:w-auto sm:px-3.5 sm:py-1.5"
             >
-              Exit to Landing
+              <ArrowRight className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="hidden sm:inline">Exit to Landing</span>
             </button>
           )}
 
           <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-md ${
+            className={`w-8 h-8 rounded-full hidden sm:flex items-center justify-center text-xs font-bold shadow-md ${
               isLightTheme
                 ? "bg-[#14213D] !text-[#FFFFFF]"
                 : "bg-[#14B8A6] text-[#0F172A]"
@@ -240,17 +257,17 @@ export const InteractiveConsoleDashboard: React.FC<
                   icon: LayoutDashboard,
                   badge: null,
                 },
+                ...(user?.role !== "admin" ? [{
+                  id: "profile",
+                  label: "My Profile & Workspace",
+                  icon: UserRound,
+                  badge: null,
+                }] : []),
                 {
                   id: "voice",
                   label: "Call Colleague",
                   icon: PhoneCall,
                   badge: "Live",
-                },
-                {
-                  id: "api",
-                  label: "Thumbs Up API",
-                  icon: KeyRound,
-                  badge: null,
                 },
                 {
                   id: "llm",
@@ -276,17 +293,7 @@ export const InteractiveConsoleDashboard: React.FC<
                 return (
                   <button
                     key={item.id}
-                    onClick={() =>
-                      setActiveTab(
-                        item.id as
-                          | "overview"
-                          | "voice"
-                          | "api"
-                          | "llm"
-                          | "analytics"
-                          | "billing"
-                      )
-                    }
+                    onClick={() => selectTab(item.id as ConsoleTab)}
                     className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer ${
                       isActive
                         ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A] shadow-md"
@@ -324,6 +331,7 @@ export const InteractiveConsoleDashboard: React.FC<
                 );
               })}
             </nav>
+            {user?.role === "admin" && <Link href="/admin" className="mt-3 block rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#14B8A6] hover:bg-[#14B8A6]/10">Admin Portal</Link>}
           </div>
 
           {/* Bottom account info */}
@@ -335,7 +343,7 @@ export const InteractiveConsoleDashboard: React.FC<
               </span>
             </div>
             <p className="text-[10px] text-[#F1F5F9]/70 leading-tight">
-              Single account governing all 3 Codos Console services.
+              Single account governing both Codos Console services.
             </p>
           </div>
         </aside>
@@ -346,15 +354,13 @@ export const InteractiveConsoleDashboard: React.FC<
           <div className="md:hidden flex gap-2 overflow-x-auto pb-2">
             {[
               { id: "overview", label: "Overview" },
+              ...(user?.role !== "admin" ? [{ id: "profile", label: "Profile & Workspace" }] : []),
               { id: "voice", label: "Call Colleague" },
-              { id: "api", label: "Thumbs Up API" },
               { id: "llm", label: "Sky Beak LLM" },
             ].map((t) => (
               <button
                 key={t.id}
-                onClick={() =>
-                  setActiveTab(t.id as "overview" | "voice" | "api" | "llm")
-                }
+                onClick={() => selectTab(t.id as ConsoleTab)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   activeTab === t.id
                     ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A]"
@@ -377,12 +383,12 @@ export const InteractiveConsoleDashboard: React.FC<
                   Codos Console Overview
                 </h1>
                 <p className="text-xs sm:text-sm text-[#F1F5F9]/75 mt-1">
-                  Real-time status of your subscribed voice agents, API gateways, and Sky Beak LLM instances.
+                  Real-time status of your subscribed voice agents and Sky Beak LLM instances.
                 </p>
               </div>
 
-              {/* 4 Key Metrics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Key Metrics Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
                   <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
                     <span>Active Voice Calls</span>
@@ -395,21 +401,6 @@ export const InteractiveConsoleDashboard: React.FC<
                     <span>↑ 14% vs last hour</span>
                     <span className="text-[#F1F5F9]/40">•</span>
                     <span>72ms latency</span>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
-                    <span>Thumbs Up API Reqs</span>
-                    <KeyRound className="w-4 h-4 text-[#14B8A6]" />
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-                    2.84M
-                  </div>
-                  <div className="text-[11px] text-[#14B8A6] font-medium flex items-center gap-1">
-                    <span>99.998% Success</span>
-                    <span className="text-[#F1F5F9]/40">•</span>
-                    <span>14ms edge</span>
                   </div>
                 </div>
 
@@ -449,11 +440,11 @@ export const InteractiveConsoleDashboard: React.FC<
                     Subscribed Platform Services
                   </h2>
                   <span className="text-xs font-semibold text-[#14B8A6]">
-                    3 of 3 Active
+                    2 of 2 Active
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Service 1 Box */}
                   <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
                     <div className="space-y-3">
@@ -497,45 +488,6 @@ export const InteractiveConsoleDashboard: React.FC<
                   </div>
 
                   {/* Service 2 Box */}
-                  <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-white p-1 overflow-hidden shadow border border-black/10">
-                            <Image
-                              src="/assets/thumbs-up-api-logo.jpg"
-                              alt="Thumbs Up API Logo"
-                              width={40}
-                              height={40}
-                              className="object-contain w-full h-full"
-                            />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-bold text-[#F1F5F9]">
-                              Thumbs Up API
-                            </h3>
-                          </div>
-                        </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isLightTheme ? "bg-[#14213D]" : "bg-[#14B8A6]"
-                          }`}
-                        />
-                      </div>
-                      <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                        High-throughput secure developer API gateway, categorized REST/WSS endpoints &amp; rate limiting.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setActiveTab("api")}
-                      className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Open API Services Catalog</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Service 3 Box */}
                   <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
@@ -653,6 +605,10 @@ export const InteractiveConsoleDashboard: React.FC<
             </div>
           )}
 
+          {activeTab === "profile" && (
+            <UserWorkspaceDashboard launch={selectTab} isLightTheme={isLightTheme} />
+          )}
+
           {/* ========================================================
               VIEW 2: AI CALL COLLEAGUE SERVICE TAB
              ======================================================== */}
@@ -661,22 +617,13 @@ export const InteractiveConsoleDashboard: React.FC<
           )}
 
           {/* ========================================================
-              VIEW 3: THUMBS UP API — ThumbsUp Email (src/components/thumbs-up/)
-             ======================================================== */}
-          {activeTab === "api" && <ThumbsUpEmailWorkspace />}
-
-          {/* ========================================================
-              VIEW 4: SKYBEAK AI SUITE (MODELS, INDUSTRY, CHATBOT & CUSTOM TRAINING)
+              VIEW 3: SKYBEAK AI SUITE (MODELS, INDUSTRY, CHATBOT & CUSTOM TRAINING)
              ======================================================== */}
           {activeTab === "llm" && (
             <SkyBeakAiWorkspace
               key={skyBeakSubView}
               initialSubView={skyBeakSubView}
               isLightTheme={isLightTheme}
-              onOpenApiCatalog={() => {
-                setSelectedApiCategory("llm");
-                setActiveTab("api");
-              }}
             />
           )}
 

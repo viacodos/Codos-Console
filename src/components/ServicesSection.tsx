@@ -4,18 +4,13 @@ import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import { ScrollCloudReveal } from "./ScrollCloudReveal";
 import {
-  KeyRound,
   BrainCircuit,
   Volume2,
   Play,
   Pause,
-  Copy,
-  Check,
   Zap,
   ArrowUpRight,
-  Shield,
   Activity,
-  Code2,
   Sliders,
   Sparkles,
   Layers,
@@ -23,7 +18,7 @@ import {
 } from "lucide-react";
 
 interface ServicesSectionProps {
-  onSelectService?: (serviceId: "voice" | "api" | "llm") => void;
+  onSelectService?: (serviceId: "voice" | "llm") => void;
 }
 
 interface TiltCardProps {
@@ -103,7 +98,6 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
   onSelectService,
 }) => {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [selectedModel, setSelectedModel] = useState("claude-3-5-sonnet");
   const [focusedServiceId, setFocusedServiceId] = useState<string | null>(null);
 
@@ -179,23 +173,12 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
     window.speechSynthesis.speak(utterance);
   };
 
-  const sampleCurl = `curl -X POST https://api.viacodos.com/v1/gateway/keys/rotate \\
-  -H "Authorization: Bearer $CODOS_ADMIN_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -d '{"service":"thumbs_up_api","rate_limit_rpm":60000}'`;
-
-  const handleCopyCode = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedCode(true);
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
-
   return (
     <section
       id="services"
       className="relative w-full lg:h-screen lg:max-h-screen min-h-[680px] pt-16 pb-6 px-6 sm:px-10 lg:px-12 flex flex-col justify-between gap-5 overflow-hidden bg-[#0F172A]"
     >
-      {/* Ambient Drifting Cloud Horizon Layers Behind Three Core Services */}
+      {/* Ambient Drifting Cloud Horizon Layers Behind Core Services */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden z-0"
@@ -212,7 +195,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         className="relative z-10 text-center space-y-2 max-w-4xl mx-auto flex-shrink-0"
       >
         <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#F1F5F9]">
-          Three Core Services.{" "}
+          Two Core Services.{" "}
           <span className="text-[#14B8A6]">One Codos Console.</span>
         </h2>
 
@@ -222,8 +205,8 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         </p>
       </ScrollCloudReveal>
 
-      {/* Full-Screen Width 3-Column Service Cards Grid */}
-      <div className="relative z-10 w-full grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1 min-h-0 items-stretch">
+      {/* Core Service Cards Grid */}
+      <div className="relative z-10 w-full grid grid-cols-1 lg:grid-cols-2 gap-6 flex-1 min-h-0 items-stretch">
         {/* =========================================
             CARD 01: AI CALL COLLEAGUE (VOICE SERVICE)
            ========================================= */}
@@ -357,151 +340,12 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
         </ScrollCloudReveal>
 
         {/* =========================================
-            CARD 02: THUMBS UP API (GATEWAY & KEYS)
-           ========================================= */}
-        <ScrollCloudReveal
-          direction="scale"
-          delayMs={180}
-          className="h-full flex flex-col codos-cloud-float-2"
-        >
-        <Parallax3DServiceCard
-          id="api-service"
-          accentColor="var(--cursor-glare)"
-          isFocused={focusedServiceId === "api-service"}
-        >
-          <div
-            className="space-y-3.5 relative z-10 flex flex-col flex-1 justify-between"
-            style={{ transform: "translateZ(20px)" }}
-          >
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-2xl bg-[#F1F5F9] p-1 shadow-lg border border-[#F1F5F9]/20 flex items-center justify-center overflow-hidden flex-shrink-0">
-                    <Image
-                      src="/assets/thumbs-up-api-logo.jpg"
-                      alt="Thumbs Up API Official Logo - High Throughput Gateway"
-                      width={56}
-                      height={56}
-                      className="object-contain w-full h-full"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase font-bold tracking-wider text-[#14B8A6] block">
-                      Service 02 • Developer Engine
-                    </span>
-                    <h3 className="text-lg sm:text-xl font-bold text-[#F1F5F9] leading-tight">
-                      Thumbs Up API
-                    </h3>
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-[#14B8A6] whitespace-nowrap">
-                  50k+ req/sec
-                </span>
-              </div>
-
-              <p className="text-xs sm:text-[13px] text-[#F1F5F9]/75 leading-relaxed">
-                Industrial-grade API gateway engineered for ultra-fast routing, zero-trust
-                cryptographic key management, rate-limiting, and webhook orchestration.
-              </p>
-
-              <ul className="space-y-1.5 text-xs text-[#F1F5F9]/85">
-                <li className="flex items-center gap-2">
-                  <KeyRound className="w-3.5 h-3.5 text-[#14B8A6] flex-shrink-0" />
-                  <span>
-                    <strong>Instant Key Generation:</strong> Scoped RBAC &amp; auto-rotation
-                  </span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Shield className="w-3.5 h-3.5 text-[#14B8A6] flex-shrink-0" />
-                  <span>
-                    <strong>DDoS &amp; Rate-Limiting:</strong> Token bucket 99.999% SLA
-                  </span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Code2 className="w-3.5 h-3.5 text-[#14B8A6] flex-shrink-0" />
-                  <span>
-                    <strong>Unified SDKs:</strong> TypeScript, Python, Go &amp; cURL
-                  </span>
-                </li>
-              </ul>
-            </div>
-
-            <ScrollCloudReveal direction="up" delayMs={300}>
-              <div className="p-3 rounded-2xl bg-[#090E1A]/70 border border-[#F1F5F9]/10 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px]">
-                  <div className="flex items-center gap-1.5 font-mono text-[#14B8A6]">
-                    <span className="px-1.5 py-0.5 rounded bg-[#14B8A6]/20 text-[10px] font-bold">
-                      POST
-                    </span>
-                    <span className="text-[#F1F5F9]/70">/v1/gateway/keys/rotate</span>
-                  </div>
-                  <button
-                    onClick={() => handleCopyCode(sampleCurl)}
-                    className="flex items-center gap-1 text-[10px] text-[#F1F5F9]/60 hover:text-[#F1F5F9] cursor-pointer"
-                    title="Copy cURL snippet"
-                  >
-                    {copiedCode ? (
-                      <Check className="w-3 h-3 text-[#14B8A6]" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
-                    <span>{copiedCode ? "Copied" : "cURL"}</span>
-                  </button>
-                </div>
-
-                <pre className="text-[10px] font-mono text-[#F1F5F9]/80 overflow-x-auto p-2 bg-black/40 rounded-lg leading-tight">
-                  <code>
-                    <span className="tok-keyword">await</span>{" "}
-                    <span className="tok-var">codos</span>
-                    <span className="tok-punct">.</span>
-                    <span className="tok-prop">apiKey</span>
-                    <span className="tok-punct">.</span>
-                    <span className="tok-fn">create</span>
-                    <span className="tok-punct">({"{"}</span>
-                    {"\n  "}
-                    <span className="tok-prop">scope</span>
-                    <span className="tok-punct">: [</span>
-                    <span className="tok-string">&quot;voice:write&quot;</span>
-                    <span className="tok-punct">, </span>
-                    <span className="tok-string">&quot;llm:read&quot;</span>
-                    <span className="tok-punct">],</span>
-                    {"\n  "}
-                    <span className="tok-prop">rateLimit</span>
-                    <span className="tok-punct">: </span>
-                    <span className="tok-num">10000</span>
-                    {"\n"}
-                    <span className="tok-punct">{"});"}</span>
-                  </code>
-                </pre>
-              </div>
-            </ScrollCloudReveal>
-          </div>
-
-          <div
-            style={{ transform: "translateZ(24px)" }}
-            className="pt-3.5 mt-3.5 border-t border-[#F1F5F9]/10 flex items-center justify-between relative z-10 flex-shrink-0"
-          >
-            <span className="text-xs font-mono text-[#F1F5F9]/60">
-              100k free reqs / month
-            </span>
-            <button
-              onClick={() => onSelectService && onSelectService("api")}
-              className="inline-flex items-center gap-1.5 text-[#14B8A6] hover:opacity-80 text-xs font-bold transition-all cursor-pointer"
-            >
-              <span>Manage API Keys</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </Parallax3DServiceCard>
-        </ScrollCloudReveal>
-
-        {/* =========================================
-            CARD 03: SKY BEAK LLM (MULTI-MODEL ROUTER)
+            CARD 02: SKY BEAK LLM (MULTI-MODEL ROUTER)
            ========================================= */}
         <ScrollCloudReveal
           direction="right"
           delayMs={310}
-          className="h-full flex flex-col codos-cloud-float-3"
+          className="h-full flex flex-col codos-cloud-float-2"
         >
         <Parallax3DServiceCard
           id="llm-service"
@@ -526,7 +370,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                   </div>
                   <div>
                     <span className="text-[10px] uppercase font-bold tracking-wider text-[#14B8A6] block">
-                      Service 03 • AI Orchestration
+                      Service 02 • AI Orchestration
                     </span>
                     <h3 className="text-lg sm:text-xl font-bold text-[#F1F5F9] leading-tight">
                       Sky Beak LLM

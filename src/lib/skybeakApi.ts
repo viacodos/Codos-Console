@@ -1,11 +1,14 @@
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
+import { serviceFetch } from "@/lib/serviceErrorState";
 
-const DEFAULT_USER_ID = "demo-enterprise-user";
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
+
+const skybeakFetch = (input: RequestInfo | URL, init?: RequestInit) => serviceFetch("skybeak", input, init);
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = typeof window === "undefined" ? null : localStorage.getItem("codos_access_token");
   return {
-    "X-User-Id": DEFAULT_USER_ID,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extra,
   };
 }
@@ -73,7 +76,7 @@ export const skybeakApi = {
     general_models: CatalogModel[];
     industry_models: CatalogModel[];
   }> {
-    const res = await fetch(`${API_BASE}/skybeak/catalog`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/catalog`, {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error("Failed to load SkyBeak model catalog");
@@ -81,7 +84,7 @@ export const skybeakApi = {
   },
 
   async listModels(): Promise<ConfiguredModelItem[]> {
-    const res = await fetch(`${API_BASE}/skybeak/models`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models`, {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error("Failed to load configured models");
@@ -95,7 +98,7 @@ export const skybeakApi = {
     temperature?: number;
     chunk_size?: number;
   }): Promise<ConfiguredModelItem> {
-    const res = await fetch(`${API_BASE}/skybeak/models`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
@@ -110,7 +113,7 @@ export const skybeakApi = {
     api_keys: ApiKeyItem[];
     latest_job: ProcessingJobItem | null;
   }> {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}`, {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error("Failed to fetch model details");
@@ -120,7 +123,7 @@ export const skybeakApi = {
   async uploadDocuments(modelId: string, files: File[]) {
     const formData = new FormData();
     files.forEach((f) => formData.append("files", f));
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/sources/documents`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/sources/documents`, {
       method: "POST",
       headers: authHeaders(),
       body: formData,
@@ -130,7 +133,7 @@ export const skybeakApi = {
   },
 
   async testDatabase(connectionUri: string): Promise<{ connected: boolean; tables: string[] }> {
-    const res = await fetch(`${API_BASE}/skybeak/databases/test`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/databases/test`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ connection_uri: connectionUri }),
@@ -151,7 +154,7 @@ export const skybeakApi = {
       selected_tables?: string[];
     }
   ) {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/sources/database`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/sources/database`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
@@ -164,7 +167,7 @@ export const skybeakApi = {
   },
 
   async removeSource(modelId: string, sourceId: string) {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/sources/${sourceId}`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/sources/${sourceId}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -177,7 +180,7 @@ export const skybeakApi = {
     status: string;
     initial_api_key: string | null;
   }> {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/generate`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/generate`, {
       method: "POST",
       headers: authHeaders(),
     });
@@ -186,7 +189,7 @@ export const skybeakApi = {
   },
 
   async getJobStatus(jobId: string): Promise<ProcessingJobItem> {
-    const res = await fetch(`${API_BASE}/skybeak/jobs/${jobId}`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/jobs/${jobId}`, {
       headers: authHeaders(),
     });
     if (!res.ok) throw new Error("Failed to poll job status");
@@ -203,7 +206,7 @@ export const skybeakApi = {
     latency_ms: number;
     tokens: number;
   }> {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/chat`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/chat`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
@@ -213,7 +216,7 @@ export const skybeakApi = {
   },
 
   async getChatHistory(modelId: string) {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/chat/history`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/chat/history`, {
       headers: authHeaders(),
     });
     if (!res.ok) return [];
@@ -221,7 +224,7 @@ export const skybeakApi = {
   },
 
   async createApiKey(modelId: string, name: string) {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/keys`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/keys`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ name }),
@@ -231,7 +234,7 @@ export const skybeakApi = {
   },
 
   async revokeApiKey(modelId: string, keyId: string) {
-    const res = await fetch(`${API_BASE}/skybeak/models/${modelId}/keys/${keyId}`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/keys/${keyId}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
@@ -245,7 +248,7 @@ export const skybeakApi = {
     web_chat_requests: number;
     external_api_requests: number;
   }> {
-    const res = await fetch(`${API_BASE}/skybeak/analytics`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/analytics`, {
       headers: authHeaders(),
     });
     if (!res.ok) {
@@ -265,7 +268,7 @@ export const skybeakApi = {
     title: string;
     details: string;
   }) {
-    const res = await fetch(`${API_BASE}/skybeak/custom-requests`, {
+    const res = await skybeakFetch(`${API_BASE}/skybeak/custom-requests`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),

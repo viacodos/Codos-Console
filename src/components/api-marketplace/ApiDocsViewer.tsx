@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Play } from "lucide-react";
 import type { ApiEndpointSpec, MarketplaceApi } from "./types";
 import { apiV1BaseUrl } from "@/lib/developerApi";
+import { serviceFetch, type ServiceType } from "@/lib/serviceErrorState";
 
 interface Props {
   api: MarketplaceApi;
@@ -41,6 +42,7 @@ export default function ApiDocsViewer({ api }: Props) {
 
   const examplePath = selected.path.replace(/\{([^}]+)\}/g, "example-$1");
   const requestUrl = `${apiV1BaseUrl}/gateway/${api.slug}${examplePath.startsWith("/") ? examplePath : `/${examplePath}`}`;
+  const service: ServiceType | null = api.slug.startsWith("skybeak") ? "skybeak" : api.slug.startsWith("call-colleague") ? "call_colleague" : null;
   const snippets = {
     "cURL": `curl -X ${selected.method} '${requestUrl}' \\\n  -H 'X-CODOS-API-Key: $CODOS_API_KEY' \\\n  -H 'Content-Type: application/json'${selected.requestBodySchema ? ` \\\n  -d '${JSON.stringify(selected.exampleRequest ?? {})}'` : ""}`,
     Python: `import os\nimport requests\n\nresponse = requests.${selected.method.toLowerCase()}(\n    '${requestUrl}',\n    headers={'X-CODOS-API-Key': os.environ['CODOS_API_KEY']},${selected.requestBodySchema ? `\n    json=${JSON.stringify(selected.exampleRequest ?? {})},` : ""}\n)\nprint(response.json())`,
@@ -84,7 +86,7 @@ export default function ApiDocsViewer({ api }: Props) {
       if (selected.requestBodySchema && selected.method !== "GET") {
         requestOptions.body = JSON.stringify(parsedPayload);
       }
-      const result = await fetch(requestUrl, requestOptions);
+      const result = service ? await serviceFetch(service, requestUrl, requestOptions) : await fetch(requestUrl, requestOptions);
       const body = await result.text();
       let output: unknown = body;
       try {

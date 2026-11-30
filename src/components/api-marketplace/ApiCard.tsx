@@ -14,8 +14,8 @@ export default function ApiCard({ api }: { api: MarketplaceApi }) {
           <Icon className="w-5 h-5 text-[#14B8A6]" />
         </div>
         <div className="flex flex-col items-end gap-1">
-          <span className={`text-[9px] font-bold px-2 py-1 rounded-full ${api.providerType === "via_codos" ? "bg-[#14B8A6] text-[#0F172A]" : "bg-[#1E293B] border border-[#F1F5F9]/12"}`}>
-            {api.providerType === "via_codos" ? "Via Codos Official" : `Verified · ${api.developerName}`}
+          <span className="text-[9px] font-bold px-2 py-1 rounded-full bg-[#14B8A6] text-[#0F172A]">
+            Via Codos Official
           </span>
           <span className="text-[9px] font-mono text-[#CBD5E1]">{api.version}</span>
         </div>
