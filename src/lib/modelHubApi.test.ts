@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { developerApi } from "./developerApi";
 import { skybeakApi } from "./skybeakApi";
-import { getMarketplaceModels } from "./modelHubApi";
+import { getMarketplaceModelBySlug, getMarketplaceModels } from "./modelHubApi";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,8 +23,6 @@ describe("Model Hub catalog", () => {
       ],
       industry_models: [],
     });
-    vi.spyOn(developerApi, "listModels").mockResolvedValue([]);
-
     const models = await getMarketplaceModels();
     const matchingModels = models.filter((model) => model.slug === "meta-llama-3-8b-instruct");
 
@@ -33,6 +30,7 @@ describe("Model Hub catalog", () => {
     expect(matchingModels[0].description).toBe("Live SkyBeak catalog entry");
     expect(matchingModels[0].providerType).toBe("via_codos");
     expect(models.some((model) => model.slug === "skybeak-healthcare-clinical-v4")).toBe(true);
-    expect(models.some((model) => model.providerType === "third_party")).toBe(true);
+    expect(models.every((model) => model.providerType === "via_codos")).toBe(true);
+    expect(await getMarketplaceModelBySlug("document-ocr-pro")).toBeNull();
   });
 });

@@ -87,7 +87,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       ...seed,
       developers: [],
       submissions: [],
-      liveProducts: seed.liveProducts.filter((product) => product.providerType === "via_codos"),
+      liveProducts: seed.liveProducts.filter((product) => product.providerType === "via_codos" && product.slug !== "thumbs-up-api"),
     };
   });
   const stateRef = useRef(state);
@@ -113,7 +113,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
           ...saved,
           developers: [],
           submissions: [],
-          liveProducts: (saved.liveProducts ?? seed.liveProducts).filter((product) => product.providerType === "via_codos"),
+          liveProducts: (saved.liveProducts ?? seed.liveProducts).filter((product) => product.providerType === "via_codos" && product.slug !== "thumbs-up-api"),
         };
         stateRef.current = next;
         setState(next);

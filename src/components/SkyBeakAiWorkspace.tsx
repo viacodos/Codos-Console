@@ -11,6 +11,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
+import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
+import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
+import { useAuth } from "@/context/AuthContext";
+import { reportServiceError } from "@/lib/serviceErrorState";
 import {
   AlertCircle,
   ArrowLeft,
@@ -224,18 +228,23 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
   const [online, setOnline] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const { user } = useAuth();
   const [general, setGeneral] = useState<CatalogModel[]>([]);
   const [industry, setIndustry] = useState<CatalogModel[]>([]);
   const [models, setModels] = useState<ConfiguredModelItem[]>([]);
   const topRef = useRef<HTMLDivElement>(null);
 
   const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (error || !online) reportServiceError("skybeak");
+  }, [error, online]);
   // Reload the catalog and "My models" (after creating or generating a model)
   const loadAll = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([skybeakApi.getCatalog(), skybeakApi.listModels()])
+    Promise.all([skybeakApi.getCatalog(), user ? skybeakApi.listModels() : Promise.resolve([] as ConfiguredModelItem[])])
       .then(([catalog, list]) => {
         if (!alive) return;
         setGeneral(catalog.general_models);
@@ -248,7 +257,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
     return () => {
       alive = false;
     };
-  }, [version]);
+  }, [version, user]);
 
   const go = (s: Screen) => {
     setError(null);
@@ -329,6 +338,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <ServiceSessionAction serviceName="SkyBeak" serviceType="skybeak" />
           <Btn size="sm" variant={screen.name === "home" ? "primary" : "secondary"} onClick={() => go(HOME)}>
             <Bot className="w-3.5 h-3.5" /> My models
           </Btn>
@@ -344,7 +354,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
             <AlertCircle className="w-4 h-4 text-amber-500" /> The Sky Beak server isn&apos;t running
           </div>
           <div className="text-xs text-[#F1F5F9]/75">
-            Start the backend (port 8000), then{" "}
+            Start the backend (port 8010), then{" "}
             <button onClick={loadAll} className="underline font-bold cursor-pointer">
               try again
             </button>
@@ -361,8 +371,11 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
           <button onClick={() => setError(null)} className="text-xs underline cursor-pointer">
             Dismiss
           </button>
+          <button onClick={() => setAuthOpen(true)} className="text-xs underline cursor-pointer">Login / Sign Up to Save</button>
         </div>
       )}
+      {!online && !user && <button onClick={() => setAuthOpen(true)} className="text-xs font-bold text-[#14B8A6] underline">Login / Sign Up to Save</button>}
+      <ServiceAuthModal open={authOpen} serviceName="SkyBeak" onClose={() => setAuthOpen(false)} />
 
       {/* -------- screens -------- */}
       {!loaded ? (

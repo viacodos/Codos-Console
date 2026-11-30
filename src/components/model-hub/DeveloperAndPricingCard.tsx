@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, ShieldCheck, Headphones } from "lucide-react";
+import { ShieldCheck, Headphones } from "lucide-react";
 import type { MarketplaceModel } from "./types";
 
 export default function DeveloperAndPricingCard({ model }: { model: MarketplaceModel }) {
@@ -10,11 +10,11 @@ export default function DeveloperAndPricingCard({ model }: { model: MarketplaceM
         <p className="text-[10px] uppercase tracking-wider text-[#CBD5E1]/70">Provider</p>
         <div className="mt-2 flex items-center gap-2">
           <div className="w-9 h-9 rounded-lg bg-[#14B8A6]/12 border border-[#14B8A6]/25 flex items-center justify-center">
-            {model.providerType === "via_codos" ? <ShieldCheck className="w-4 h-4 text-[#14B8A6]" /> : <BadgeCheck className="w-4 h-4 text-[#14B8A6]" />}
+            <ShieldCheck className="w-4 h-4 text-[#14B8A6]" />
           </div>
           <div>
             <p className="text-sm font-bold">{model.developerName}</p>
-            <p className="text-[10px] text-[#CBD5E1]">{model.providerType === "via_codos" ? "Via Codos Official" : "Verified developer"}</p>
+            <p className="text-[10px] text-[#CBD5E1]">Via Codos Official</p>
           </div>
         </div>
       </div>

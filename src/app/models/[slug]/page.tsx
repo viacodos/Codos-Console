@@ -56,7 +56,7 @@ function ModelDetailContent({ params }: { params: Promise<{ slug: string }> }) {
         <header className="mt-5 glass-panel rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] px-2.5 py-1 rounded-full bg-[#14B8A6]/15 text-[#14B8A6] border border-[#14B8A6]/25">{model.providerType === "via_codos" ? "Via Codos Official" : "Verified Developer"}</span>
+              <span className="text-[10px] px-2.5 py-1 rounded-full bg-[#14B8A6]/15 text-[#14B8A6] border border-[#14B8A6]/25">Via Codos Official</span>
               <span className="text-[10px] px-2.5 py-1 rounded-full border border-[#F1F5F9]/12">v{model.version}</span>
               {model.developerVerified && <BadgeCheck className="w-4 h-4 text-[#14B8A6]" />}
             </div>
@@ -65,7 +65,7 @@ function ModelDetailContent({ params }: { params: Promise<{ slug: string }> }) {
             <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-[#CBD5E1]">
               <span className="px-2 py-1 rounded-md bg-[#F1F5F9]/6">{model.architecture}</span>
               <span className="px-2 py-1 rounded-md bg-[#F1F5F9]/6">{model.framework}</span>
-              <span className="px-2 py-1 rounded-md bg-[#F1F5F9]/6">{model.hostingMethod === "codos_hosted" ? "CODOS-hosted" : "Developer-hosted"}</span>
+              <span className="px-2 py-1 rounded-md bg-[#F1F5F9]/6">CODOS-hosted</span>
             </div>
           </div>
           <button onClick={() => setSubscriptionOpen(true)} className="h-11 px-5 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold shrink-0">Subscribe / Use Model</button>
@@ -102,7 +102,7 @@ function ModelDetailContent({ params }: { params: Promise<{ slug: string }> }) {
                   <Info title="Billable unit" value={`${model.priceDisplay} ${model.unitLabel}`} icon={DollarSign} />
                 </div>
                 <div><h2 className="text-sm font-bold">License & base model</h2><p className="mt-2 text-xs text-[#CBD5E1]">{model.baseModel} · {model.license}</p></div>
-                <div><h2 className="text-sm font-bold">Data retention & usage</h2><p className="mt-2 text-xs text-[#CBD5E1] leading-relaxed">Requests are processed according to the CODOS service policy. Developer-hosted models follow the provider&apos;s declared retention and usage terms. Do not submit regulated or sensitive data without an appropriate subscription agreement.</p></div>
+                <div><h2 className="text-sm font-bold">Data retention & usage</h2><p className="mt-2 text-xs text-[#CBD5E1] leading-relaxed">Requests are processed according to the CODOS service policy. Do not submit regulated or sensitive data without an appropriate subscription agreement.</p></div>
               </section>
             )}
           </div>
