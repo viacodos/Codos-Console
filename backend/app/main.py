@@ -6,6 +6,7 @@ from app.api.v1.call_colleague import router as call_colleague_router
 from app.api.v1.skybeak import router as skybeak_router
 from app.api.v1.users import router as users_router
 from app.api.v1.admin import router as admin_router
+from app.api.auth import router as auth_router
 from app.api.marketplace import router as marketplace_router
 from app.api.gateway import router as gateway_router
 from app.core.config import settings
@@ -81,6 +82,7 @@ app.include_router(marketplace_router, prefix=settings.API_V1_STR)
 app.include_router(gateway_router, prefix=settings.API_V1_STR)
 app.include_router(call_colleague_router, prefix=settings.API_V1_STR)
 app.include_router(users_router, prefix=settings.API_V1_STR)
+app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(admin_router, prefix=settings.API_V1_STR)
 
 

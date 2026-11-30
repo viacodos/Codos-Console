@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ViaCodosLogo } from "./ViaCodosLogo";
 import { useAuth } from "@/context/AuthContext";
 import { SignOutButton } from "./SignOutButton";
+import { ServiceSessionAction } from "./auth/ServiceSessionAction";
 import {
   LayoutDashboard,
   Sun,
@@ -174,6 +175,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Light/Dark Theme Toggle Circle + Menu Circle */}
         <div className="flex items-center gap-2.5">
+          {!user && <ServiceSessionAction serviceName="Codos" />}
+          {user && <span className="hidden sm:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
           <SignOutButton className={isLight ? "border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
           {/* Theme Toggle Button (Sun / Moon) */}
           <button

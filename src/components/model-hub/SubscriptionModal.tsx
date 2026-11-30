@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import type { MarketplaceModel } from "./types";
+import { useAuth } from "@/context/AuthContext";
+import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
+import { saveServiceSelection, needsAuthentication } from "@/lib/serviceOnboarding";
 
 interface Props {
   model: MarketplaceModel | null;
@@ -13,12 +16,21 @@ interface Props {
 export default function SubscriptionModal({ model, open, onClose }: Props) {
   const [plan, setPlan] = useState("Pay-as-you-go");
   const [activatedPlan, setActivatedPlan] = useState<string | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [checkoutReady, setCheckoutReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [errorNeedsAuth, setErrorNeedsAuth] = useState(false);
+  const { user, isAuthenticated, loading: authLoading, request, refresh } = useAuth();
   const [language, setLanguage] = useState("cURL");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (open) {
       setPlan("Pay-as-you-go");
       setActivatedPlan(null);
+      setCheckoutReady(false);
+      setError("");
+      setErrorNeedsAuth(false);
     }
   }, [open, model?.id]);
   if (!open || !model) return null;
@@ -44,6 +56,25 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
   };
+  const proceed = () => {
+    if (authLoading) return;
+    if (isAuthenticated && user) setCheckoutReady(true);
+    else setAuthOpen(true);
+  };
+  const complete = async () => {
+    if (authLoading) return;
+    if (!isAuthenticated || !user) { setAuthOpen(true); return; }
+    setBusy(true); setError(""); setErrorNeedsAuth(false);
+    try {
+      const selected = plan.toLowerCase().includes("enterprise") ? "enterprise" : plan.toLowerCase().includes("developer") ? "pro" : "starter";
+      const result = await saveServiceSelection(request, "skybeak", selected);
+      await refresh();
+      setActivatedPlan(result.status === "active" ? plan : "Pending billing");
+    } catch (cause) {
+      setErrorNeedsAuth(needsAuthentication(cause));
+      setError(cause instanceof Error ? cause.message : "Could not save your plan.");
+    } finally { setBusy(false); }
+  };
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -57,16 +88,21 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
         </div>
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2">
           {planOptions.map(({ name, price }) => (
-            <button key={name} onClick={() => { setPlan(name); setActivatedPlan(null); }} className={`p-3 rounded-xl border text-left ${plan === name ? "border-[#14B8A6]/60 bg-[#14B8A6]/10" : "border-[#F1F5F9]/12"}`}>
+            <button key={name} onClick={() => { setPlan(name); setActivatedPlan(null); setCheckoutReady(false); }} className={`p-3 rounded-xl border text-left ${plan === name ? "border-[#14B8A6]/60 bg-[#14B8A6]/10" : "border-[#F1F5F9]/12"}`}>
               <span className="text-xs font-bold">{name}</span>
               <span className="mt-1 block text-[10px] text-[#CBD5E1]">{price}</span>
             </button>
           ))}
         </div>
-        <button onClick={() => setActivatedPlan(plan)} className="mt-4 w-full h-10 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-2">
-          <Check className="w-4 h-4" />{activatedPlan === plan ? "Access Activated" : `Activate ${plan}`}
+        {authLoading && <p role="status" className="mt-4 text-xs text-[#CBD5E1]">Checking your session…</p>}
+        {!authLoading && isAuthenticated && user && <p className="mt-4 text-xs text-[#CBD5E1]">Signed in as {user.full_name} ({user.email})</p>}
+        {!authLoading && !isAuthenticated && <button type="button" onClick={() => setAuthOpen(true)} className="mt-4 text-xs font-semibold text-[#14B8A6] underline">Sign Up or Sign In to Continue</button>}
+        {checkoutReady && <p className="mt-3 text-xs text-[#CBD5E1]">Confirm {plan} for SkyBeak. Billing via Polar.sh will be enabled at launch.</p>}
+        <button disabled={busy || authLoading} onClick={checkoutReady ? complete : proceed} className="mt-4 w-full h-10 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60">
+          <Check className="w-4 h-4" />{busy ? "Saving…" : checkoutReady ? "Confirm Plan & Continue" : "Continue"}
         </button>
-        {activatedPlan && <p role="status" className="mt-2 text-center text-xs text-[#14B8A6]">{activatedPlan} access is active for this demo session.</p>}
+        {activatedPlan && <p role="status" className="mt-2 text-center text-xs text-[#14B8A6]">{activatedPlan === "Pending billing" ? "Plan saved. Billing via Polar.sh will be enabled at launch." : `${activatedPlan} is active.`}</p>}
+        {error && <div role="alert" className="mt-3 rounded-xl border border-rose-500/30 p-3 text-xs text-rose-300">{error} <button onClick={() => errorNeedsAuth ? setAuthOpen(true) : complete()} className="ml-2 underline">{errorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button></div>}
         <div className="mt-5">
           <div className="flex items-center justify-between mb-2">
             <div className="flex gap-1">
@@ -79,6 +115,7 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
           <pre className="overflow-x-auto rounded-xl bg-[#090D16] border border-[#F1F5F9]/10 p-4 text-[11px] leading-relaxed text-[#CBD5E1]">{snippets[language]}</pre>
         </div>
       </div>
+      <ServiceAuthModal open={authOpen} serviceName="your SkyBeak plan" onClose={() => setAuthOpen(false)} onSuccess={() => setCheckoutReady(true)} />
     </div>
   );
 }

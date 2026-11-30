@@ -419,7 +419,7 @@ export const api = {
 
     const response = await fetch(`${API_BASE_URL}/agents/provision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(localStorage.getItem("codos_access_token") ? { Authorization: `Bearer ${localStorage.getItem("codos_access_token")}` } : {}) },
       body: JSON.stringify(payload),
     });
 

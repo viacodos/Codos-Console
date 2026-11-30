@@ -1,5 +1,6 @@
 import hashlib
 import secrets
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import create_access_token, get_current_active_user, hash_password, verify_password
-from app.models.user import User, UserServiceSubscription
+from app.models.user import CallColleagueOnboardingDraft, User, UserServiceSubscription
 
 router = APIRouter(tags=["users"])
 
@@ -31,6 +32,10 @@ class OnboardRequest(BaseModel):
     plan: str = Field(min_length=1, max_length=80)
 
 
+class CallColleagueDraftRequest(BaseModel):
+    configuration: dict
+
+
 def user_profile(user: User) -> dict:
     return {"id": user.id, "full_name": user.full_name, "email": user.email,
             "country": user.country, "contact_number": user.contact_number,
@@ -39,7 +44,8 @@ def user_profile(user: User) -> dict:
 
 
 def service_payload(item: UserServiceSubscription) -> dict:
-    return {"service_type": item.service_type, "status": item.status, "plan": item.plan,
+    return {"id": item.id, "service_type": item.service_type, "status": item.status, "plan": item.plan,
+            "plan_name": item.plan,
             "api_key_prefix": item.api_key_prefix, "created_at": item.created_at.isoformat()}
 
 
@@ -83,27 +89,80 @@ async def my_dashboard(user: User = Depends(get_current_active_user), db: AsyncS
 async def onboard(service_type: Literal["skybeak", "call_colleague"], body: OnboardRequest,
                   user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
     plan = body.plan.strip().lower()
-    if plan not in {"free", "starter", "pro", "enterprise"}:
-        raise HTTPException(status_code=422, detail="Choose free, starter, pro, or enterprise")
+    if plan not in {"starter", "pro", "enterprise"}:
+        raise HTTPException(status_code=422, detail="Choose starter, pro, or enterprise")
     item = await db.scalar(select(UserServiceSubscription).where(
         UserServiceSubscription.user_id == user.id, UserServiceSubscription.service_type == service_type))
+    if item is not None and item.status == "active" and item.plan == plan:
+        return {"subscription": service_payload(item), "api_key": None}
     if item is None:
         item = UserServiceSubscription(user_id=user.id, service_type=service_type, plan=plan)
         db.add(item)
     else:
         item.plan = plan
-    item.status = "active" if plan == "free" else "pending_payment"
-    if item.status == "pending_payment":
-        item.api_key_prefix = None
-        item.api_key_hash = None
-    raw_key = None
-    if item.status == "active" and item.api_key_hash is None:
-        raw_key = "vc_" + secrets.token_urlsafe(32)
-        item.api_key_prefix = raw_key[:12] + "..."
-        item.api_key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    item.status = "pending_billing"
+    item.api_key_prefix = None
+    item.api_key_hash = None
     await db.commit()
     await db.refresh(item)
-    return {"subscription": service_payload(item), "api_key": raw_key}
+    return {"subscription": service_payload(item), "api_key": None}
+
+
+@router.post("/users/me/service-key/{service_type}")
+async def rotate_service_api_key(service_type: Literal["skybeak", "call_colleague"],
+                                 user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
+    item = await db.scalar(select(UserServiceSubscription).where(
+        UserServiceSubscription.user_id == user.id, UserServiceSubscription.service_type == service_type))
+    if item is None or item.status != "active":
+        raise HTTPException(status_code=403, detail="An active subscription is required")
+    raw_key = "vc_" + secrets.token_urlsafe(32)
+    item.api_key_prefix = raw_key[:12] + "..."
+    item.api_key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    await db.commit()
+    return {"api_key": raw_key, "api_key_prefix": item.api_key_prefix}
+
+
+@router.put("/users/me/call-colleague-draft")
+async def save_call_colleague_draft(body: CallColleagueDraftRequest,
+                                    user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
+    subscription = await db.scalar(select(UserServiceSubscription).where(
+        UserServiceSubscription.user_id == user.id,
+        UserServiceSubscription.service_type == "call_colleague"))
+    if subscription is None:
+        raise HTTPException(status_code=409, detail="Select a Call Colleague plan first")
+    config = body.configuration
+    business_name = config.get("businessName")
+    if not isinstance(business_name, str) or not business_name.strip():
+        raise HTTPException(status_code=422, detail="Business name is required")
+    plan_tier = config.get("planTier")
+    plan = {"growth": "pro", "starter": "starter", "enterprise": "enterprise"}.get(plan_tier) if isinstance(plan_tier, str) else None
+    if plan != subscription.plan:
+        raise HTTPException(status_code=422, detail="Draft plan does not match the selected service plan")
+    allowed = {"businessName", "industry", "timezone", "operatingHours", "services", "departments",
+               "knowledgeFaqs", "voicePersona", "googleCalendarConnected", "calendarEmail",
+               "telephonySetupType", "forwardingNumber", "selectedCarrierId", "isNumberVerified",
+               "sipConfig", "planTier", "phoneCountry", "selectedPhoneNumber"}
+    safe_configuration = {key: value for key, value in config.items() if key in allowed}
+    draft = await db.get(CallColleagueOnboardingDraft, user.id)
+    if draft is None:
+        draft = CallColleagueOnboardingDraft(user_id=user.id, plan=subscription.plan,
+                                             configuration=safe_configuration)
+        db.add(draft)
+    else:
+        draft.plan = subscription.plan
+        draft.configuration = safe_configuration
+        draft.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return {"status": "saved", "plan": draft.plan, "updated_at": draft.updated_at.isoformat()}
+
+
+@router.get("/users/me/call-colleague-draft")
+async def get_call_colleague_draft(user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
+    draft = await db.get(CallColleagueOnboardingDraft, user.id)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="No saved Call Colleague setup")
+    return {"plan": draft.plan, "configuration": draft.configuration,
+            "updated_at": draft.updated_at.isoformat()}
 
 
 @router.post("/users/me/api-key")

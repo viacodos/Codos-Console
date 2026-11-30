@@ -1,11 +1,10 @@
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
 
-const DEFAULT_USER_ID = "demo-enterprise-user";
-
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = typeof window === "undefined" ? null : localStorage.getItem("codos_access_token");
   return {
-    "X-User-Id": DEFAULT_USER_ID,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extra,
   };
 }

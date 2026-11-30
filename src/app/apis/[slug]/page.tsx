@@ -11,6 +11,9 @@ import ApiDocsViewer from "@/components/api-marketplace/ApiDocsViewer";
 import ApiPricingPlans from "@/components/api-marketplace/ApiPricingPlans";
 import ApiKeyManager from "@/components/api-marketplace/ApiKeyManager";
 import ApiUsageAnalytics from "@/components/api-marketplace/ApiUsageAnalytics";
+import { useAuth } from "@/context/AuthContext";
+import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
+import { saveServiceSelection, needsAuthentication } from "@/lib/serviceOnboarding";
 
 type Tab = "Documentation" | "Pricing & Plans" | "API Keys" | "Usage & Analytics" | "Overview & SLA";
 
@@ -25,6 +28,18 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
   const [activeTab, setActiveTab] = useState<Tab>("Documentation");
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
+  const [selectedPlan, setSelectedPlan] = useState<ApiPricingPlan | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [checkoutReady, setCheckoutReady] = useState(false);
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutErrorNeedsAuth, setCheckoutErrorNeedsAuth] = useState(false);
+  const { user, isAuthenticated, loading: authLoading, request, refresh } = useAuth();
+
+  useEffect(() => {
+    if (authLoading || !selectedPlan) return;
+    setCheckoutReady(Boolean(isAuthenticated && user));
+  }, [authLoading, isAuthenticated, user, selectedPlan]);
 
   useEffect(() => {
     if (!slug) return;
@@ -61,7 +76,21 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
   };
 
   const choosePlan = (plan: ApiPricingPlan) => {
-    setNotice(`${plan.name} selected. Create an API key to configure access.`);
+    setSelectedPlan(plan); setCheckoutReady(false); setCheckoutError("");
+  };
+  const complete = async () => {
+    if (!selectedPlan || !api) return;
+    if (authLoading) return;
+    if (!isAuthenticated || !user) { setAuthOpen(true); return; }
+    setCheckoutBusy(true); setCheckoutError(""); setCheckoutErrorNeedsAuth(false);
+    try {
+      const plan = selectedPlan.id === "enterprise" ? "enterprise" : selectedPlan.id === "pro-monthly" ? "pro" : "starter";
+      const service = api.slug.startsWith("skybeak") ? "skybeak" : "call_colleague";
+      const result = await saveServiceSelection(request, service, plan);
+      await refresh();
+      setNotice(result.status === "active" ? `${selectedPlan.name} is active.` : "Plan saved. Billing via Polar.sh will be enabled at launch.");
+    } catch (cause) { setCheckoutErrorNeedsAuth(needsAuthentication(cause)); setCheckoutError(cause instanceof Error ? cause.message : "Could not save your plan."); }
+    finally { setCheckoutBusy(false); }
   };
 
   const tabs: Tab[] = ["Documentation", "Pricing & Plans", "API Keys", "Usage & Analytics", "Overview & SLA"];
@@ -99,6 +128,15 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
           </div>
         </header>
         {notice && <p role="status" className="mt-3 text-xs text-[#14B8A6]">{notice}</p>}
+        {selectedPlan && <div className="mt-3 rounded-xl border border-[#14B8A6]/30 bg-[#14B8A6]/5 p-4 text-sm">
+          <p className="font-semibold">{api.name} plan: {selectedPlan.name}</p>
+          {authLoading && <p role="status" className="mt-2 text-xs text-[#CBD5E1]">Checking your session…</p>}
+          {!authLoading && isAuthenticated && user && <p className="mt-1 text-xs text-[#CBD5E1]">Signed in as {user.full_name} ({user.email})</p>}
+          {!authLoading && !isAuthenticated && <button type="button" onClick={() => setAuthOpen(true)} className="mt-3 text-xs font-semibold text-[#14B8A6] underline">Sign Up or Sign In to Continue</button>}
+          {checkoutReady && isAuthenticated && user && <><p className="mt-2 text-xs text-[#CBD5E1]">Billing via Polar.sh will be enabled at launch. No payment is collected now.</p>
+          <button disabled={checkoutBusy} onClick={complete} className="mt-3 rounded-lg bg-[#14B8A6] px-4 py-2 text-xs font-bold text-[#0F172A] disabled:opacity-60">{checkoutBusy ? "Saving…" : "Confirm Plan & Continue"}</button></>}
+          {checkoutError && <p role="alert" className="mt-2 text-xs text-rose-300">{checkoutError} <button onClick={() => checkoutErrorNeedsAuth ? setAuthOpen(true) : complete()} className="underline">{checkoutErrorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button></p>}
+        </div>}
         <div className="mt-5 flex gap-1 overflow-x-auto rounded-xl border border-[#F1F5F9]/10 bg-[#090D16]/40 p-1">
           {tabs.map((tab) => <button key={tab} onClick={() => setActiveTab(tab)} className={`whitespace-nowrap px-3 py-2 rounded-lg text-xs font-semibold ${activeTab === tab ? "bg-[#14B8A6] text-[#0F172A]" : "text-[#CBD5E1] hover:bg-[#F1F5F9]/6"}`}>{tab}</button>)}
         </div>
@@ -127,6 +165,7 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
         </div>
       </div>
       <SeoFooter />
+      <ServiceAuthModal open={authOpen} serviceName={`${api.name} plan`} onClose={() => setAuthOpen(false)} onSuccess={() => setCheckoutReady(true)} />
     </main>
   );
 }

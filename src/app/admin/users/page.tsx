@@ -19,7 +19,7 @@ export default function AdminUsersPage() {
     if (selected === "skybeak" || selected === "call_colleague") setService(selected);
   }, []);
   useEffect(() => { let active = true; request("/admin/users").then(async response => { if (!response.ok) throw new Error("Could not load users"); return response.json(); }).then(data => { if (active) setUsers(data.users); }).catch(cause => { if (active) setError(cause.message); }); return () => { active = false; }; }, [request]);
-  const filtered = useMemo(() => users.filter(user => `${user.full_name} ${user.email} ${user.country}`.toLowerCase().includes(query.toLowerCase()) && (role === "all" || user.role === role) && (status === "all" || user.account_status === status) && (service === "all" || user.services.some(item => item.service_type === service && item.status === "active"))), [users, query, role, status, service]);
+  const filtered = useMemo(() => users.filter(user => `${user.full_name} ${user.email} ${user.country}`.toLowerCase().includes(query.toLowerCase()) && (role === "all" || user.role === role) && (status === "all" || user.account_status === status) && (service === "all" || user.services.some(item => item.service_type === service))), [users, query, role, status, service]);
   async function update(user: UserRow, changes: Partial<Pick<UserRow, "role" | "account_status">>) {
     setBusy(user.id); setError("");
     try {

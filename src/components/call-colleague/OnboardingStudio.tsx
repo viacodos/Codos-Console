@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useAuth } from "@/context/AuthContext";
+import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
+import { saveServiceSelection, saveCallColleagueDraft, needsAuthentication } from "@/lib/serviceOnboarding";
+import { CallColleaguePlanModal } from "./CallColleaguePlanModal";
 import {
   Building2,
   Clock,
@@ -35,7 +39,6 @@ import {
   Copy,
   KeyRound,
   AlertCircle,
-  CreditCard,
   Loader2,
   RefreshCw,
   ExternalLink,
@@ -1171,120 +1174,6 @@ export const Step5VoiceAndTest: React.FC = () => {
   );
 };
 
-interface CheckoutModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onSuccess: () => void;
-}
-
-const PLAN_PRICES: Record<PlanTier, { name: string; price: number }> = {
-  starter: { name: "Starter Receptionist", price: 99 },
-  growth: { name: "Growth Autonomous", price: 199 },
-  enterprise: { name: "Pro Multi-Line", price: 399 },
-};
-
-export const CheckoutModal: React.FC<CheckoutModalProps> = ({
-  isOpen,
-  onClose,
-  onSuccess,
-}) => {
-  const { businessName, planTier } = useOnboardingStore();
-  const [cardNumber, setCardNumber] = useState("4242 •••• •••• 4242");
-  const [expiry, setExpiry] = useState("08/28");
-  const [cvc, setCvc] = useState("884");
-  const [cardholder, setCardholder] = useState(businessName || "Alex Rivera");
-  const [isProcessing, setIsProcessing] = useState(false);
-
-  const selectedPlan = PLAN_PRICES[planTier];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      onSuccess();
-    }, 1200);
-  };
-
-  return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Activate Subscription & Provision Number"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="p-4 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 flex items-center justify-between">
-          <div>
-            <Badge variant="info" className="mb-1">
-              14-Day Free Trial Included
-            </Badge>
-            <h4 className="font-bold text-white text-base">
-              {selectedPlan.name} Plan
-            </h4>
-            <p className="text-xs text-slate-400">
-              Dedicated AI Number + Unlimited Concurrent Calls
-            </p>
-          </div>
-          <div className="text-right">
-            <span className="text-2xl font-extrabold text-white">
-              ${selectedPlan.price}
-            </span>
-            <span className="text-xs text-slate-400 block">/month</span>
-          </div>
-        </div>
-
-        <Input
-          label="Cardholder Name"
-          value={cardholder}
-          onChange={(e) => setCardholder(e.target.value)}
-          required
-        />
-
-        <Input
-          label="Card Number (Test Mode Pre-filled)"
-          value={cardNumber}
-          onChange={(e) => setCardNumber(e.target.value)}
-          icon={<CreditCard className="w-4 h-4" />}
-          required
-        />
-
-        <div className="grid grid-cols-2 gap-3">
-          <Input
-            label="Expiry Date"
-            value={expiry}
-            onChange={(e) => setExpiry(e.target.value)}
-            required
-          />
-          <Input
-            label="CVC"
-            value={cvc}
-            onChange={(e) => setCvc(e.target.value)}
-            required
-          />
-        </div>
-
-        <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center gap-2.5 text-xs text-slate-400">
-          <ShieldCheck className="w-4 h-4 text-[#14B8A6] shrink-0" />
-          <span>
-            256-bit SSL encrypted via Stripe. Today&apos;s charge is{" "}
-            <strong className="text-white">$0.00</strong> during your 14-day
-            trial.
-          </span>
-        </div>
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" isLoading={isProcessing}>
-            <Lock className="w-4 h-4" /> Authorize & Deploy AI Agent
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-};
-
 const PLANS: {
   id: PlanTier;
   name: string;
@@ -1315,12 +1204,14 @@ const PLANS: {
 
 export const Step6CalendarAndPhone: React.FC = () => {
   const state = useOnboardingStore();
-  const { updateUser, login } = useAdminStore();
-  const { navigateTo } = useCallColleagueNavigation();
+  const { user, isAuthenticated, loading: authLoading, request, refresh } = useAuth();
 
   const [isProvisioning, setIsProvisioning] = useState(false);
   const [provisionError, setProvisionError] = useState<string | null>(null);
+  const [provisionErrorNeedsAuth, setProvisionErrorNeedsAuth] = useState(false);
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [showCheckout, setShowCheckout] = useState(false);
+  const [showAuth, setShowAuth] = useState(false);
   const [otpInput, setOtpInput] = useState("");
   const [isSendingOtp, setIsSendingOtp] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
@@ -1428,9 +1319,13 @@ export const Step6CalendarAndPhone: React.FC = () => {
     setShowCheckout(false);
     setIsProvisioning(true);
     setProvisionError(null);
+    setProvisionErrorNeedsAuth(false);
+    setCheckoutNotice(null);
 
     try {
-      const response = await api.provisionAgent({
+      const plan = state.planTier === "growth" ? "pro" : state.planTier;
+      await saveServiceSelection(request, "call_colleague", plan);
+      await saveCallColleagueDraft(request, {
         businessName: state.businessName,
         industry: state.industry,
         timezone: state.timezone,
@@ -1452,57 +1347,28 @@ export const Step6CalendarAndPhone: React.FC = () => {
           useByoTwilio && byoPhoneNumber.trim()
             ? byoPhoneNumber.trim()
             : state.selectedPhoneNumber || undefined,
-        byoTwilio:
-          useByoTwilio &&
-          byoAccountSid.trim() &&
-          byoAuthToken.trim() &&
-          byoPhoneNumber.trim()
-            ? {
-                accountSid: byoAccountSid.trim(),
-                authToken: byoAuthToken.trim(),
-                phoneNumber: byoPhoneNumber.trim(),
-              }
-            : undefined,
       });
-
-      state.setProvisionedResult(response.agentId, response.virtualPhoneNumber);
-      login("owner@yourbusiness.com", state.businessName);
-      updateUser({
-        id: response.agentId,
-        businessName: state.businessName,
-        industry: state.industry,
-        virtualPhoneNumber: response.virtualPhoneNumber,
-        timezone: state.timezone,
-        planTier: state.planTier,
-        voicePersona: state.voicePersona,
-        services: state.services,
-        departments: state.departments,
-        knowledgeFaqs: state.knowledgeFaqs,
-        operatingHours: state.operatingHours,
-      });
-      navigateTo("success");
+      await refresh();
+      setCheckoutNotice("Your Call Colleague plan and setup are saved. Billing via Polar.sh will be enabled at launch. Voice activation will follow once Vapi is configured.");
     } catch (error) {
+      setProvisionErrorNeedsAuth(needsAuthentication(error));
       setProvisionError(
         error instanceof Error
           ? error.message
-          : "Failed to provision Vapi agent."
+          : "Could not save your Call Colleague setup."
       );
     } finally {
       setIsProvisioning(false);
     }
   };
 
-  const isDeployDisabled =
-    (state.telephonySetupType === "call_forwarding" &&
-      !state.forwardingNumber.trim()) ||
-    (state.telephonySetupType === "sip_pbx_trunk" &&
-      !state.sipConfig.sipUri.trim()) ||
-    ((state.telephonySetupType === "new_dedicated_number" ||
-      state.telephonySetupType === "call_forwarding") &&
-      useByoTwilio &&
-      (!byoAccountSid.trim() ||
-        !byoAuthToken.trim() ||
-        !byoPhoneNumber.trim()));
+  const startCheckout = () => {
+    if (authLoading) return;
+    if (isAuthenticated && user) setShowCheckout(true);
+    else setShowAuth(true);
+  };
+
+  const isDeployDisabled = !state.businessName.trim();
 
   const cleanSelectedAiNumber =
     (useByoTwilio && byoPhoneNumber.trim()
@@ -1521,8 +1387,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
             Calendar Sync & Telephony Integration
           </h2>
           <p className="text-slate-400 text-sm mt-1">
-            Connect your booking calendar and choose how callers will reach your
-            AI receptionist.
+            Save your calendar and phone preferences for your AI receptionist.
           </p>
         </div>
 
@@ -1561,8 +1426,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
                 {
                   id: "new_dedicated_number",
                   title: "1. New Dedicated Line",
-                  subtitle: "Instant Cloud Provisioning",
-                  desc: "We assign a fresh toll-free or local virtual number ready to take calls immediately.",
+                  subtitle: "Number preference",
+                  desc: "Choose a toll-free or local virtual number for voice activation later.",
                   icon: Phone,
                 },
                 {
@@ -2107,8 +1972,14 @@ export const Step6CalendarAndPhone: React.FC = () => {
           <div className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{provisionError}</span>
+            <button type="button" onClick={() => provisionErrorNeedsAuth ? setShowAuth(true) : startCheckout()} className="ml-auto shrink-0 underline">{provisionErrorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button>
           </div>
         )}
+        {checkoutNotice && <p role="status" className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{checkoutNotice}</p>}
+
+        {authLoading && <p role="status" className="mt-4 text-xs text-slate-400">Checking your session…</p>}
+        {!authLoading && isAuthenticated && user && <p className="mt-4 text-xs text-slate-300">Signed in as {user.full_name} ({user.email})</p>}
+        {!authLoading && !isAuthenticated && <button type="button" onClick={() => setShowAuth(true)} className="mt-4 text-xs font-semibold text-[#14B8A6] underline">Sign Up or Sign In to Continue</button>}
 
         <div className="mt-8 flex justify-between items-center">
           <Button variant="outline" onClick={state.prevStep}>
@@ -2116,21 +1987,22 @@ export const Step6CalendarAndPhone: React.FC = () => {
           </Button>
           <Button
             size="lg"
-            onClick={() => setShowCheckout(true)}
+            onClick={startCheckout}
             isLoading={isProvisioning}
-            disabled={isDeployDisabled}
+            disabled={isDeployDisabled || authLoading}
           >
-            <CheckCircle2 className="w-5 h-5" /> Deploy AI Receptionist Live{" "}
+            <CheckCircle2 className="w-5 h-5" /> Continue{" "}
             <ArrowRight className="w-4 h-4" />
           </Button>
         </div>
       </Card>
 
-      <CheckoutModal
+      <CallColleaguePlanModal
         isOpen={showCheckout}
         onClose={() => setShowCheckout(false)}
         onSuccess={handleProvisionConfirm}
       />
+      <ServiceAuthModal open={showAuth} serviceName="your Call Colleague plan" onClose={() => setShowAuth(false)} onSuccess={() => setShowCheckout(true)} />
     </div>
   );
 };

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ArrowUpRight, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth, type Service } from "@/context/AuthContext";
-import { SignOutButton } from "./SignOutButton";
 
 type ServiceType = Service["service_type"];
 type WorkspaceTab = "voice" | "llm";
@@ -79,7 +78,6 @@ export function UserWorkspaceDashboard({ launch, heading = "My Profile & Workspa
           <h1 className="mt-2 text-2xl font-bold sm:text-3xl">{heading}</h1>
           <p className={`mt-2 text-sm ${muted}`}>Manage your identity, API key, and service plans in one place.</p>
         </div>
-        <SignOutButton className={`border text-sm hover:border-emerald-400 ${isLightTheme ? "border-[#14213D]/20 text-[#14213D]" : "border-slate-600 text-slate-100"}`} />
       </div>
 
       <div className={`relative overflow-hidden rounded-3xl border p-5 backdrop-blur-xl sm:p-7 ${panel}`}>
@@ -109,7 +107,7 @@ export function UserWorkspaceDashboard({ launch, heading = "My Profile & Workspa
         {offerings.map((item) => {
           const service = dashboard.services[item.id];
           const isPaidActive = service?.status === "active" && service.plan !== "free";
-          const status = isPaidActive ? "Onboarded / Active" : service?.status === "pending_payment" ? "Pending Payment" : service?.plan === "free" ? "Plan upgrade required" : "Not Onboarded";
+          const status = isPaidActive ? "Onboarded / Active" : service?.status === "pending_billing" ? "Pending Billing" : service?.plan === "free" ? "Plan upgrade required" : "Not Onboarded";
           return <article key={item.id} className={`relative overflow-hidden rounded-3xl border p-5 backdrop-blur-xl sm:p-6 ${panel}`}>
             <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-teal-400/10 blur-3xl" />
             <div className="relative flex flex-wrap items-start justify-between gap-3"><div><Sparkles className="mb-3 h-5 w-5 text-emerald-300" /><h3 className="text-lg font-bold">{item.name}</h3><p className={`mt-1 text-sm ${muted}`}>{item.description}</p></div><span className="rounded-full border border-emerald-400/25 bg-emerald-400/10 px-3 py-1 text-xs font-semibold text-emerald-300">{status}</span></div>
