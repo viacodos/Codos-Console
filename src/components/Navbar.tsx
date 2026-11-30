@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ViaCodosLogo } from "./ViaCodosLogo";
+import { useAuth } from "@/context/AuthContext";
+import { SignOutButton } from "./SignOutButton";
 import {
   LayoutDashboard,
   Sun,
@@ -24,6 +26,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const { user } = useAuth();
 
   useEffect(() => {
     const saved = localStorage.getItem("codos-theme") as "dark" | "light" | null;
@@ -54,8 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { label: "Model Hub", href: "/models" },
     { label: "API Marketplace", href: "/apis" },
     { label: "Pricing", href: "#pricing" },
-    { label: "Developer Portal", href: "/developer" },
-    { label: "Admin Portal", href: "/admin" },
+    ...(user?.role === "admin" ? [{ label: "Admin Portal", href: "/admin" }] : []),
   ];
 
   const handleNavClick = (
@@ -131,7 +133,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Center: Frosted Capsule Pill Navigation */}
         <nav
-          className={`hidden md:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
+          className={`hidden xl:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
             isLight
               ? "bg-[#F1F5F9]/85 border-[#0B0B0C]/15 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
               : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.16] shadow-[0_8px_32px_rgba(0,0,0,0.35)]"
@@ -172,6 +174,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Light/Dark Theme Toggle Circle + Menu Circle */}
         <div className="flex items-center gap-2.5">
+          <SignOutButton className={isLight ? "border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
           {/* Theme Toggle Button (Sun / Moon) */}
           <button
             onClick={toggleTheme}

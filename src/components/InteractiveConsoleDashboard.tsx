@@ -2,6 +2,11 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
+import { UserWorkspaceDashboard } from "./UserWorkspaceDashboard";
+import { SignOutButton } from "./SignOutButton";
 import { ViaCodosLogo } from "./ViaCodosLogo";
 import { SkyBeakAiWorkspace, SkyBeakSubView } from "./SkyBeakAiWorkspace";
 import { CallColleagueWorkspace } from "./CallColleagueWorkspace";
@@ -23,26 +28,41 @@ import {
   Building2,
   MessageSquare,
   UploadCloud,
+  UserRound,
 } from "lucide-react";
 
+type ConsoleTab = "overview" | "profile" | "voice" | "llm" | "analytics" | "billing";
+
 interface InteractiveConsoleDashboardProps {
-  initialTab?: "overview" | "voice" | "llm" | "analytics" | "billing";
+  initialTab?: ConsoleTab;
   onReturnToLanding?: () => void;
 }
 
 export const InteractiveConsoleDashboard: React.FC<
   InteractiveConsoleDashboardProps
 > = ({ initialTab = "overview", onReturnToLanding }) => {
-  const [activeTab, setActiveTab] = useState<
-    "overview" | "voice" | "llm" | "analytics" | "billing"
-  >(initialTab);
+  const [activeTab, setActiveTab] = useState<ConsoleTab>(initialTab);
   const [skyBeakSubView, setSkyBeakSubView] =
     useState<SkyBeakSubView>("models");
   const [isLightTheme, setIsLightTheme] = useState(false);
+  const { user } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    const hashTab = window.location.hash.slice(1);
+    setActiveTab(initialTab !== "profile" && ["voice", "llm", "analytics", "billing"].includes(hashTab) ? hashTab as ConsoleTab : initialTab);
   }, [initialTab]);
+
+  const selectTab = (tab: ConsoleTab) => {
+    if (tab === "profile") {
+      router.push(user?.role === "admin" ? "/admin/workspace" : "/console/profile");
+    } else if (pathname === "/console/profile") {
+      router.push(tab === "overview" ? "/console" : `/console#${tab}`);
+    } else {
+      setActiveTab(tab);
+    }
+  };
 
   useEffect(() => {
     const checkTheme = () => {
@@ -121,7 +141,7 @@ export const InteractiveConsoleDashboard: React.FC<
     >
       {/* Top Header Bar */}
       <header
-        className={`h-16 border-b px-4 sm:px-6 flex items-center justify-between backdrop-blur-md sticky top-0 z-40 transition-colors duration-300 ${
+        className={`h-16 border-b px-3 sm:px-6 flex items-center justify-between backdrop-blur-md sticky top-0 z-40 transition-colors duration-300 ${
           isLightTheme
             ? "bg-[#FFFFFF] border-[#0B0B0C]/12"
             : "bg-[#090E1A]/95 border-[#F1F5F9]/12"
@@ -145,7 +165,7 @@ export const InteractiveConsoleDashboard: React.FC<
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           {/* System status pill */}
           <div
             className={`hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
@@ -185,17 +205,21 @@ export const InteractiveConsoleDashboard: React.FC<
             )}
           </button>
 
+          <SignOutButton className={isLightTheme ? "border border-[#14213D]/20 bg-[#14213D]/10 text-[#14213D] hover:bg-[#14213D]/20" : "border border-[#14B8A6]/35 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
+
           {onReturnToLanding && (
             <button
               onClick={onReturnToLanding}
-              className="codos-cta-btn px-3.5 py-1.5 rounded-full bg-[#14B8A6] text-[#0F172A] text-xs font-bold transition-all cursor-pointer"
+              aria-label="Exit to Landing"
+              className="codos-cta-btn grid h-8 w-8 place-items-center rounded-full bg-[#14B8A6] text-[#0F172A] text-xs font-bold transition-all cursor-pointer sm:h-auto sm:w-auto sm:px-3.5 sm:py-1.5"
             >
-              Exit to Landing
+              <ArrowRight className="h-4 w-4 sm:hidden" aria-hidden="true" />
+              <span className="hidden sm:inline">Exit to Landing</span>
             </button>
           )}
 
           <div
-            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shadow-md ${
+            className={`w-8 h-8 rounded-full hidden sm:flex items-center justify-center text-xs font-bold shadow-md ${
               isLightTheme
                 ? "bg-[#14213D] !text-[#FFFFFF]"
                 : "bg-[#14B8A6] text-[#0F172A]"
@@ -233,6 +257,12 @@ export const InteractiveConsoleDashboard: React.FC<
                   icon: LayoutDashboard,
                   badge: null,
                 },
+                ...(user?.role !== "admin" ? [{
+                  id: "profile",
+                  label: "My Profile & Workspace",
+                  icon: UserRound,
+                  badge: null,
+                }] : []),
                 {
                   id: "voice",
                   label: "Call Colleague",
@@ -263,16 +293,7 @@ export const InteractiveConsoleDashboard: React.FC<
                 return (
                   <button
                     key={item.id}
-                    onClick={() =>
-                      setActiveTab(
-                        item.id as
-                          | "overview"
-                          | "voice"
-                          | "llm"
-                          | "analytics"
-                          | "billing"
-                      )
-                    }
+                    onClick={() => selectTab(item.id as ConsoleTab)}
                     className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer ${
                       isActive
                         ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A] shadow-md"
@@ -310,6 +331,7 @@ export const InteractiveConsoleDashboard: React.FC<
                 );
               })}
             </nav>
+            {user?.role === "admin" && <Link href="/admin" className="mt-3 block rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#14B8A6] hover:bg-[#14B8A6]/10">Admin Portal</Link>}
           </div>
 
           {/* Bottom account info */}
@@ -332,14 +354,13 @@ export const InteractiveConsoleDashboard: React.FC<
           <div className="md:hidden flex gap-2 overflow-x-auto pb-2">
             {[
               { id: "overview", label: "Overview" },
+              ...(user?.role !== "admin" ? [{ id: "profile", label: "Profile & Workspace" }] : []),
               { id: "voice", label: "Call Colleague" },
               { id: "llm", label: "Sky Beak LLM" },
             ].map((t) => (
               <button
                 key={t.id}
-                onClick={() =>
-                  setActiveTab(t.id as "overview" | "voice" | "llm")
-                }
+                onClick={() => selectTab(t.id as ConsoleTab)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
                   activeTab === t.id
                     ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A]"
@@ -582,6 +603,10 @@ export const InteractiveConsoleDashboard: React.FC<
                 </div>
               </div>
             </div>
+          )}
+
+          {activeTab === "profile" && (
+            <UserWorkspaceDashboard launch={selectTab} isLightTheme={isLightTheme} />
           )}
 
           {/* ========================================================

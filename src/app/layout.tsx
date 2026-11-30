@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://console.viacodos.com"),
@@ -149,7 +150,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#0F172A] text-[#F1F5F9] antialiased selection:bg-[#14B8A6] selection:text-[#0F172A]">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { InteractiveConsoleDashboard } from "@/components/InteractiveConsoleDashboard";
+import { AuthGate } from "@/components/AuthGate";
 
 function Console() {
   const router = useRouter();
@@ -10,7 +11,7 @@ function Console() {
     router.push("/");
   };
 
-  return <InteractiveConsoleDashboard onReturnToLanding={handleReturnToLanding} />;
+  return <AuthGate><InteractiveConsoleDashboard onReturnToLanding={handleReturnToLanding} /></AuthGate>;
 }
 
 export default function ConsolePage() {
