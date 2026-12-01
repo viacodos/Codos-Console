@@ -2,12 +2,13 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { clearServiceErrors, reportServiceError, type ServiceType } from "@/lib/serviceErrorState";
+import { backendApiV1Base } from "@/lib/backendApiBase";
 
 export type Profile = { id: string; full_name: string; email: string; country: string; contact_number: string; auth_provider: "email" | "google"; role: "user" | "admin"; account_status: "active" | "suspended"; created_at: string };
 export type Service = { service_type: "skybeak" | "call_colleague"; status: "active" | "pending_billing"; plan: string; api_key_prefix: string | null; created_at: string };
 export type Dashboard = { profile: Profile; role: Profile["role"]; services: Partial<Record<Service["service_type"], Service>>; onboarded_services: Service["service_type"][]; master_api_key_prefix: string | null; features: { service_type: string; name: string; href: string }[] };
 
-const API = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
+const API = backendApiV1Base;
 const TOKEN_KEY = "codos_access_token";
 const PROFILE_KEY = "codos_profile";
 
