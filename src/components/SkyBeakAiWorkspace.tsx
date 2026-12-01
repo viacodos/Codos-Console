@@ -240,20 +240,30 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
     if (error || !online) reportServiceError("skybeak");
   }, [error, online]);
   // Reload the catalog and "My models" (after creating or generating a model)
-  const loadAll = useCallback(() => setVersion((v) => v + 1), []);
+  const loadAll = useCallback(() => {
+    setError(null);
+    setVersion((v) => v + 1);
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([skybeakApi.getCatalog(), user ? skybeakApi.listModels() : Promise.resolve([] as ConfiguredModelItem[])])
-      .then(([catalog, list]) => {
-        if (!alive) return;
-        setGeneral(catalog.general_models);
-        setIndustry(catalog.industry_models);
-        setModels(list);
-        setOnline(true);
+    skybeakApi.getCatalog()
+      .then((catalog) => {
+        if (alive) {
+          setGeneral(catalog.general_models);
+          setIndustry(catalog.industry_models);
+          setOnline(true);
+        }
       })
       .catch(() => alive && setOnline(false))
       .finally(() => alive && setLoaded(true));
+    if (user) {
+      skybeakApi.listModels()
+        .then((list) => alive && setModels(list))
+        .catch(() => alive && setError("Could not load your models. Retry."));
+    } else {
+      setModels([]);
+    }
     return () => {
       alive = false;
     };
@@ -354,7 +364,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
             <AlertCircle className="w-4 h-4 text-amber-500" /> The Sky Beak server isn&apos;t running
           </div>
           <div className="text-xs text-[#F1F5F9]/75">
-            Start the backend (port 8010), then{" "}
+            Start the backend (port 8000), then{" "}
             <button onClick={loadAll} className="underline font-bold cursor-pointer">
               try again
             </button>
@@ -368,9 +378,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
           <span className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-red-500 shrink-0" /> {error}
           </span>
-          <button onClick={() => setError(null)} className="text-xs underline cursor-pointer">
-            Dismiss
-          </button>
+          <div className="flex gap-3"><button onClick={loadAll} className="text-xs underline cursor-pointer">Retry</button><button onClick={() => setError(null)} className="text-xs underline cursor-pointer">Dismiss</button></div>
           <button onClick={() => setAuthOpen(true)} className="text-xs underline cursor-pointer">Login / Sign Up to Save</button>
         </div>
       )}
@@ -628,6 +636,7 @@ function BaseScreen({
 
 // ====================================================================== model data
 function useModel(modelId: string, onError: (m: string) => void) {
+  const [failed, setFailed] = useState(false);
   const [model, setModel] = useState<ConfiguredModelItem | null>(null);
   const [sources, setSources] = useState<KnowledgeSourceItem[]>([]);
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
@@ -638,6 +647,7 @@ function useModel(modelId: string, onError: (m: string) => void) {
       skybeakApi.getModelDetails(modelId).then(
         (d) => d,
         (e) => {
+          setFailed(true);
           onError(e instanceof Error ? e.message : "Could not load this model");
           return null;
         }
@@ -645,6 +655,7 @@ function useModel(modelId: string, onError: (m: string) => void) {
     [modelId, onError]
   );
   const apply = (d: Awaited<ReturnType<typeof skybeakApi.getModelDetails>>) => {
+    setFailed(false);
     setModel(d.model);
     setSources(d.knowledge_sources);
     setKeys(d.api_keys);
@@ -654,6 +665,7 @@ function useModel(modelId: string, onError: (m: string) => void) {
   const reload = useCallback(async () => {
     const d = await fetchDetails();
     if (d) {
+      setFailed(false);
       setModel(d.model);
       setSources(d.knowledge_sources);
       setKeys(d.api_keys);
@@ -671,7 +683,7 @@ function useModel(modelId: string, onError: (m: string) => void) {
     };
   }, [fetchDetails]);
 
-  return { model, sources, keys, job, setJob, reload };
+  return { model, sources, keys, job, setJob, reload, failed };
 }
 
 // ====================================================================== 1 + 2. knowledge & generate
@@ -686,7 +698,7 @@ function BuildScreen({
   onError: (m: string) => void;
   onChanged: () => void;
 }) {
-  const { model, sources, job, setJob, reload } = useModel(modelId, onError);
+  const { model, sources, job, setJob, reload, failed } = useModel(modelId, onError);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
   const [keySaved, setKeySaved] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -697,14 +709,22 @@ function BuildScreen({
   const [dbLabel, setDbLabel] = useState("Company database");
   const [dbUri, setDbUri] = useState("");
   const [tables, setTables] = useState<string[]>([]);
+  const [columns, setColumns] = useState<Record<string, { name: string; data_type: string }[]>>({});
   const [picked, setPicked] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
   const [starting, setStarting] = useState(false);
+  const pollStarted = useRef<{ id: string; at: number } | null>(null);
 
   // Follow the generation job until it finishes
   useEffect(() => {
     if (!job || (job.status !== "QUEUED" && job.status !== "RUNNING")) return;
+    if (pollStarted.current?.id !== job.id) pollStarted.current = { id: job.id, at: Date.now() };
     const t = setInterval(async () => {
+      if (Date.now() - (pollStarted.current?.at ?? Date.now()) > 120000) {
+        clearInterval(t);
+        setJob((current) => current ? { ...current, status: "FAILED", error_message: "Generation timed out. Retry." } : current);
+        return;
+      }
       try {
         const j = await skybeakApi.getJobStatus(job.id);
         setJob(j);
@@ -713,8 +733,10 @@ function BuildScreen({
           await reload();
           onChanged();
         }
-      } catch {
+      } catch (e) {
         clearInterval(t);
+        onError(e instanceof Error ? e.message : "Could not check generation progress");
+        setJob((current) => current ? { ...current, status: "FAILED", error_message: "Could not check progress. Retry generation." } : current);
       }
     }, 1200);
     return () => clearInterval(t);
@@ -738,7 +760,8 @@ function BuildScreen({
     try {
       const r = await skybeakApi.testDatabase(dbUri);
       setTables(r.tables);
-      setPicked(r.tables.slice(0, 5));
+      setColumns(r.columns);
+      setPicked(r.tables);
     } catch (e) {
       const detail = e instanceof Error ? e.message : "";
       onError(
@@ -760,6 +783,7 @@ function BuildScreen({
       });
       setDbUri("");
       setTables([]);
+      setColumns({});
       setShowDb(false);
       await reload();
     } catch (e) {
@@ -792,7 +816,7 @@ function BuildScreen({
     }
   };
 
-  if (!model) return <Loading />;
+  if (!model) return failed ? <Panel className="p-5"><Btn onClick={() => void reload()}>Retry loading model</Btn></Panel> : <Loading />;
 
   const running = job?.status === "QUEUED" || job?.status === "RUNNING";
   // General AI models are usable for chat straight away (status READY) but have no API key and none of
@@ -906,6 +930,9 @@ function BuildScreen({
                         );
                       })}
                     </div>
+                    <div className="space-y-1 text-[11px] text-[#F1F5F9]/65">
+                      {tables.map((t) => <div key={t}><span className="font-bold text-[#F1F5F9]">{t}:</span> {(columns[t] || []).map((c) => `${c.name} (${c.data_type})`).join(", ")}</div>)}
+                    </div>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-2 justify-end">
@@ -996,6 +1023,7 @@ function BuildScreen({
                 <KeyRound className="w-4 h-4 text-amber-500" /> Your API key: copy it now
               </div>
               <p className="text-xs text-[#F1F5F9]/75">It&apos;s shown only once. Keep it on your server, never in website code.</p>
+              <div className="text-xs text-[#F1F5F9]/75">POST endpoint: <code className="break-all text-[#14B8A6]">{skybeakApi.baseUrl}/skybeak/external/chat</code></div>
               <div className="rounded-lg bg-black/40 border border-[#F1F5F9]/15 p-3 font-mono text-xs break-all text-[#F1F5F9]">{revealedKey}</div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CopyBtn value={revealedKey} label="Copy key" />
@@ -1049,10 +1077,10 @@ function ModelScreen({
   go: (s: Screen) => void;
   onError: (m: string) => void;
 }) {
-  const { model, sources, keys, reload } = useModel(modelId, onError);
+  const { model, sources, keys, reload, failed } = useModel(modelId, onError);
   const [tab, setTab] = useState<"chat" | "api">(initialTab);
 
-  if (!model) return <Loading />;
+  if (!model) return failed ? <Panel className="p-5"><Btn onClick={() => void reload()}>Retry loading model</Btn></Panel> : <Loading />;
 
   return (
     <div className="space-y-6">
@@ -1120,6 +1148,7 @@ function ChatPanel({ model, hasSources, onError }: { model: ConfiguredModelItem;
   const [input, setInput] = useState("");
   const [useRag, setUseRag] = useState(true);
   const [typing, setTyping] = useState(false);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1139,21 +1168,26 @@ function ChatPanel({ model, hasSources, onError }: { model: ConfiguredModelItem;
     endRef.current?.scrollIntoView({ block: "nearest" });
   }, [messages, typing]);
 
-  const send = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = input.trim();
+  const sendMessage = async (text: string, isRetry = false) => {
     if (!text || typing) return;
     setInput("");
-    setMessages((p) => [...p, { id: `u-${Date.now()}`, role: "user", content: text }]);
+    setRetryMessage(null);
+    if (!isRetry) setMessages((p) => [...p, { id: `u-${Date.now()}`, role: "user", content: text }]);
     setTyping(true);
     try {
       const r = await skybeakApi.chat(model.id, { message: text, use_rag: useRag });
       setMessages((p) => [...p, { id: `a-${Date.now()}`, role: "assistant", content: r.reply, sources: r.sources_used, latencyMs: r.latency_ms }]);
     } catch (err) {
       onError(err instanceof Error ? err.message : "The model didn't answer");
+      setRetryMessage(text);
     } finally {
       setTyping(false);
     }
+  };
+
+  const send = (e: React.FormEvent) => {
+    e.preventDefault();
+    void sendMessage(input.trim());
   };
 
   return (
@@ -1194,6 +1228,7 @@ function ChatPanel({ model, hasSources, onError }: { model: ConfiguredModelItem;
             <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking…
           </div>
         )}
+        {retryMessage && <Btn size="sm" variant="secondary" onClick={() => void sendMessage(retryMessage, true)}>Retry</Btn>}
         <div ref={endRef} />
       </div>
       <form onSubmit={send} className="p-4 border-t border-[#F1F5F9]/10 flex gap-3">

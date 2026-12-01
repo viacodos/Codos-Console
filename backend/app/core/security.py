@@ -77,6 +77,15 @@ async def get_current_active_user(
     return user
 
 
+async def get_optional_active_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    if credentials is None:
+        return None
+    return await get_current_active_user(credentials, db)
+
+
 def require_admin(current_user: User = Depends(get_current_active_user)) -> User:
     if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")

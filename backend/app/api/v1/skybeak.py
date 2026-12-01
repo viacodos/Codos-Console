@@ -1,6 +1,10 @@
 import io
+import asyncio
 import json
 import shutil
+import time
+import re
+from uuid import uuid4
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -41,11 +45,15 @@ from app.models.skybeak import (
     UsageLog,
 )
 from app.rag.db_connector import test_and_inspect_external_db
+from app.rag.sql_answering import query_saved_postgres
 from app.rag.pipeline import (
+    catalog_product_names,
+    index_document_source,
+    matched_document_lines,
     retrieve_relevant_chunks,
     run_9_stage_generation_pipeline,
 )
-from app.services.model_engine import model_engine
+from app.services.model_engine import model_engine, DEFAULT_CATALOG_MODELS
 
 router = APIRouter(prefix="/skybeak", tags=["SkyBeak AI Platform"])
 
@@ -124,14 +132,12 @@ class CustomFeatureRequestBody(BaseModel):
 # 1. Model Catalog & User Workspace Models
 # ---------------------------------------------------------------------------
 @router.get("/catalog")
-async def list_base_model_catalog(db: AsyncSession = Depends(get_db)):
-    res = await db.execute(
-        select(BaseModelCatalog).where(BaseModelCatalog.is_active == True)  # noqa: E712
-    )
-    items = res.scalars().all()
+async def list_base_model_catalog():
+    # The pre-made catalog is immutable and available without a database or GPU round trip.
+    items = DEFAULT_CATALOG_MODELS
     return {
-        "general_models": [m for m in items if m.category == "general"],
-        "industry_models": [m for m in items if m.category == "industry"],
+        "general_models": [m for m in items if m["category"] == "general"],
+        "industry_models": [m for m in items if m["category"] == "industry"],
     }
 
 
@@ -278,15 +284,18 @@ async def upload_model_documents(
     db: AsyncSession = Depends(get_db),
 ):
     model = await _get_owned_model(db, model_id, user_id)
-    target_dir = Path(settings.UPLOAD_DIR) / user_id / model.id
+    upload_root = Path(settings.UPLOAD_DIR).expanduser()
+    if not upload_root.is_absolute():
+        upload_root = Path(__file__).resolve().parents[3] / upload_root
+    target_dir = upload_root / user_id / model.id
     target_dir.mkdir(parents=True, exist_ok=True)
 
     created_sources = []
     for upload in files:
         safe_name = Path(upload.filename or "document.txt").name
-        dest_path = target_dir / f"{datetime.utcnow().timestamp():.0f}_{safe_name}"
+        dest_path = target_dir / f"{uuid4().hex}_{safe_name}"
         with dest_path.open("wb") as buffer:
-            shutil.copyfileobj(upload.file, buffer)
+            await asyncio.to_thread(shutil.copyfileobj, upload.file, buffer)
 
         size_bytes = dest_path.stat().st_size
         src = KnowledgeSource(
@@ -294,17 +303,24 @@ async def upload_model_documents(
             configured_model_id=model.id,
             source_type="document",
             file_name=safe_name,
-            file_path=str(dest_path),
+            file_path=str(dest_path.resolve()),
             file_format=dest_path.suffix.lstrip(".").upper() or "TXT",
             file_size_bytes=size_bytes,
             status="PENDING",
         )
         db.add(src)
+        await db.commit()
+        await db.refresh(src)
+        source_id = src.id
+        try:
+            await index_document_source(db, src, model.chunk_size)
+        except Exception as exc:
+            await db.rollback()
+            src = await db.get(KnowledgeSource, source_id)
+            src.status = "ERROR"
+            src.error_message = f"Indexing failed: {type(exc).__name__}: {exc}"
+            await db.commit()
         created_sources.append(src)
-
-    await db.commit()
-    for s in created_sources:
-        await db.refresh(s)
     return {"uploaded": len(created_sources), "sources": created_sources}
 
 
@@ -314,7 +330,7 @@ async def test_database_connection(payload: DatabaseTestRequest):
         result = await test_and_inspect_external_db(payload.connection_uri)
         return result
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Database connection failed: {exc}")
+        raise HTTPException(status_code=400, detail=f"Database connection failed ({type(exc).__name__}). Check the Neon URL and network access.") from exc
 
 
 @router.post("/models/{model_id}/sources/database")
@@ -328,8 +344,10 @@ async def attach_database_source(
     try:
         inspection = await test_and_inspect_external_db(payload.connection_uri)
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Could not connect to database: {exc}")
+        raise HTTPException(status_code=400, detail=f"Could not connect to database ({type(exc).__name__}). Check the Neon URL and network access.") from exc
 
+    if payload.selected_tables and not set(payload.selected_tables).issubset(inspection["tables"]):
+        raise HTTPException(status_code=400, detail="Selected tables are not in the public schema")
     tables_to_use = payload.selected_tables or inspection["tables"]
     src = KnowledgeSource(
         user_id=user_id,
@@ -350,6 +368,7 @@ async def attach_database_source(
         "db_type": src.db_type,
         "selected_tables": src.selected_tables,
         "available_tables": inspection["tables"],
+        "columns": inspection["columns"],
         "status": src.status,
     }
 
@@ -387,6 +406,19 @@ async def trigger_generate_model(
     db: AsyncSession = Depends(get_db),
 ):
     model = await _get_owned_model(db, model_id, user_id)
+
+    existing_res = await db.execute(select(ProcessingJob).where(
+        ProcessingJob.configured_model_id == model.id,
+        ProcessingJob.user_id == user_id,
+        ProcessingJob.status.in_(["QUEUED", "RUNNING"]),
+    ).order_by(ProcessingJob.started_at.desc()).limit(1))
+    existing = existing_res.scalar_one_or_none()
+    if existing and (datetime.utcnow() - existing.started_at).total_seconds() < 120:
+        return {"job_id": existing.id, "model_id": model.id,
+                "status": existing.status, "initial_api_key": None}
+    if existing:
+        existing.status = "FAILED"
+        existing.error_message = "Generation timed out. Retry."
 
     # Auto-provision a default developer API key if the model doesn't have one yet
     keys_res = await db.execute(
@@ -454,11 +486,12 @@ async def _execute_rag_chat(
     payload: ChatCompletionRequest,
     channel: str,
 ) -> dict:
+    started = time.perf_counter()
     base_model = await db.get(BaseModelCatalog, model.base_model_id)
     if not base_model:
         raise HTTPException(status_code=500, detail="Base model missing from catalog")
 
-    # Retrieve top-k grounded chunks from pgvector (both Docs & DB rows)
+    # Retrieve document evidence. Database figures come from live SELECT queries below.
     chunks = []
     if payload.use_rag:
         chunks = await retrieve_relevant_chunks(
@@ -468,32 +501,97 @@ async def _execute_rag_chat(
             query=payload.message,
             top_k=payload.top_k,
         )
-    passages = [c.content for c in chunks]
-    sources_used = list({c.source_label for c in chunks})
+    clauses = [part.strip() for part in re.split(r"\s+(?:and|also|plus)\s+", payload.message, flags=re.I) if part.strip()]
+    document_passages = list(dict.fromkeys(
+        line for clause in clauses for line in matched_document_lines(chunks, clause)
+    ))
+    sources_used = sorted({line.split(": ", 1)[0] for line in document_passages})
 
-    # Load recent conversation history for web chat continuity
-    history_res = await db.execute(
-        select(ChatMessageRecord)
-        .where(
-            ChatMessageRecord.configured_model_id == model.id,
-            ChatMessageRecord.user_id == model.user_id,
+    db_results = []
+    local_grounding = (settings.INFERENCE_MODE == "mock_dev" or
+                       (settings.INFERENCE_MODE == "remote_worker" and not settings.MODEL_WORKER_URL) or
+                       (settings.INFERENCE_MODE == "local_gpu" and not settings.HF_TOKEN))
+    if payload.use_rag:
+        source_res = await db.execute(select(KnowledgeSource).where(
+            KnowledgeSource.configured_model_id == model.id,
+            KnowledgeSource.user_id == model.user_id,
+            KnowledgeSource.source_type == "database",
+        ))
+        sources = list(source_res.scalars().all())
+        # Release the platform connection before waiting on an external Neon DB.
+        await db.commit()
+        combined_stock_summary = (bool(re.search(r"\b(how many|count|number of)\b", payload.message, re.I))
+                                  and bool(re.search(r"\bstock\b", payload.message, re.I))
+                                  and bool(re.search(r"\b(total|units?|quantity)\b", payload.message, re.I)))
+        db_questions = [payload.message] if combined_stock_summary else clauses
+        product_hints = catalog_product_names(chunks, payload.message)
+        for source in sources:
+            if source.db_type != "postgresql" or not source.encrypted_connection_uri:
+                continue
+            for question in db_questions:
+                try:
+                    result = await query_saved_postgres(
+                        source.encrypted_connection_uri, source.selected_tables,
+                        question, document_product_names=product_hints,
+                    )
+                except Exception as exc:
+                    raise HTTPException(status_code=503, detail=f"Connected database query failed: {type(exc).__name__}. Retry the request.") from exc
+                if result:
+                    db_results.append(result)
+                    sources_used.append(f"DB:{source.db_label}:{result['table']}")
+        if db_results and "heavyweight" in payload.message.lower() and product_hints and not document_passages:
+            catalog_source = next((c.source_label for c in chunks if "heavyweight" in c.content.lower()), "document")
+            document_passages = [f"{catalog_source}: Heavyweight products listed: {', '.join(product_hints)}."]
+            sources_used.append(catalog_source)
+
+    passages = document_passages + [result["answer"] for result in db_results]
+
+    if payload.use_rag and not passages:
+        gen = {"reply": "I cannot find that information in the provided documents or database.",
+               "prompt_tokens": 0, "completion_tokens": 15}
+    elif db_results and not document_passages:
+        # Exact SQL output is safer than asking a language model to restate figures.
+        gen = {"reply": "\n".join(result["answer"] for result in db_results),
+               "prompt_tokens": 0, "completion_tokens": 0}
+    else:
+        gen = None
+
+    recent_turns = []
+    if gen is None and channel == "web_chat" and not local_grounding:
+        history_res = await db.execute(
+            select(ChatMessageRecord)
+            .where(
+                ChatMessageRecord.configured_model_id == model.id,
+                ChatMessageRecord.user_id == model.user_id,
+            )
+            .order_by(ChatMessageRecord.created_at.desc())
+            .limit(6)
         )
-        .order_by(ChatMessageRecord.created_at.desc())
-        .limit(6)
-    )
-    recent_turns = [
-        {"role": m.role, "content": m.content}
-        for m in reversed(list(history_res.scalars().all()))
-    ]
+        recent_turns = [
+            {"role": m.role, "content": m.content}
+            for m in reversed(list(history_res.scalars().all()))
+        ]
 
-    gen = await model_engine.generate(
-        base_model=base_model,
-        user_query=payload.message,
-        system_prompt=model.system_prompt,
-        context_passages=passages,
-        chat_history=recent_turns if channel == "web_chat" else [],
-        temperature=payload.temperature if payload.temperature is not None else model.temperature,
-    )
+    if gen is None and local_grounding and payload.use_rag and passages:
+        reply = "\n\n".join(passages[:4])
+        gen = {"reply": reply, "prompt_tokens": 0, "completion_tokens": len(reply) // 4}
+    elif gen is None:
+        try:
+            # Do not hold a platform DB transaction during a live provider request.
+            await db.commit()
+            gen = await model_engine.generate(
+                base_model=base_model,
+                user_query=payload.message,
+                system_prompt=(model.system_prompt + "\nUse only the supplied document and database evidence. "
+                               "Preserve SQL numbers exactly. If evidence is absent, reply exactly: "
+                               "I cannot find that information in the provided documents or database."),
+                context_passages=passages,
+                chat_history=recent_turns if channel == "web_chat" else [],
+                temperature=payload.temperature if payload.temperature is not None else model.temperature,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"Inference failed: {exc}. Retry the request.") from exc
+    gen["latency_ms"] = int((time.perf_counter() - started) * 1000)
 
     if channel == "web_chat":
         db.add(
@@ -534,7 +632,7 @@ async def _execute_rag_chat(
         "model_name": model.name,
         "reply": gen["reply"],
         "sources_used": sources_used,
-        "rag_chunks_retrieved": len(chunks),
+        "rag_chunks_retrieved": len(chunks) if document_passages else 0,
         "latency_ms": gen["latency_ms"],
         "tokens": gen["prompt_tokens"] + gen["completion_tokens"],
     }
@@ -548,7 +646,10 @@ async def chat_with_configured_model(
     db: AsyncSession = Depends(get_db),
 ):
     model = await _get_owned_model(db, model_id, user_id)
-    return await _execute_rag_chat(db, model, payload, channel="web_chat")
+    try:
+        return await asyncio.wait_for(_execute_rag_chat(db, model, payload, channel="web_chat"), timeout=50)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Request timed out. Retry the request.") from exc
 
 
 @router.get("/models/{model_id}/chat/history")
@@ -596,7 +697,10 @@ async def external_developer_api_chat(
     if not model:
         raise HTTPException(status_code=404, detail="Target model no longer exists")
 
-    return await _execute_rag_chat(db, model, payload, channel="external_api")
+    try:
+        return await asyncio.wait_for(_execute_rag_chat(db, model, payload, channel="external_api"), timeout=50)
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Request timed out. Retry the request.") from exc
 
 
 # ---------------------------------------------------------------------------

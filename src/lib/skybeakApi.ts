@@ -1,9 +1,15 @@
 import { serviceFetch } from "@/lib/serviceErrorState";
+import { backendApiV1Base } from "@/lib/backendApiBase";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010/api/v1";
+const API_BASE = backendApiV1Base;
 
-const skybeakFetch = (input: RequestInfo | URL, init?: RequestInit) => serviceFetch("skybeak", input, init);
+const skybeakFetch = (input: RequestInfo | URL, init?: RequestInit) =>
+  serviceFetch("skybeak", input, { ...init, signal: init?.signal ?? AbortSignal.timeout(45000) });
+
+async function responseError(res: Response, fallback: string): Promise<Error> {
+  const body = await res.json().catch(() => null);
+  return new Error(typeof body?.detail === "string" ? body.detail : fallback);
+}
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = typeof window === "undefined" ? null : localStorage.getItem("codos_access_token");
@@ -78,6 +84,7 @@ export const skybeakApi = {
   }> {
     const res = await skybeakFetch(`${API_BASE}/skybeak/catalog`, {
       headers: authHeaders(),
+      signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) throw new Error("Failed to load SkyBeak model catalog");
     return res.json();
@@ -132,7 +139,7 @@ export const skybeakApi = {
     return res.json();
   },
 
-  async testDatabase(connectionUri: string): Promise<{ connected: boolean; tables: string[] }> {
+  async testDatabase(connectionUri: string): Promise<{ connected: boolean; tables: string[]; columns: Record<string, { name: string; data_type: string }[]> }> {
     const res = await skybeakFetch(`${API_BASE}/skybeak/databases/test`, {
       method: "POST",
       headers: authHeaders({ "Content-Type": "application/json" }),
@@ -184,7 +191,7 @@ export const skybeakApi = {
       method: "POST",
       headers: authHeaders(),
     });
-    if (!res.ok) throw new Error("Failed to start model generation");
+    if (!res.ok) throw await responseError(res, "Failed to start model generation");
     return res.json();
   },
 
@@ -206,13 +213,23 @@ export const skybeakApi = {
     latency_ms: number;
     tokens: number;
   }> {
-    const res = await skybeakFetch(`${API_BASE}/skybeak/models/${modelId}/chat`, {
-      method: "POST",
-      headers: authHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error("Chat request failed");
-    return res.json();
+    const url = `${API_BASE}/skybeak/models/${encodeURIComponent(modelId)}/chat`;
+    try {
+      const res = await skybeakFetch(url, {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (!res.ok) throw await responseError(res, "Chat request failed. Retry the request.");
+      return await res.json();
+    } catch (error) {
+      console.error("SkyBeak chat request failed", { url, error });
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        throw new Error("Chat timed out after 60 seconds. Retry the request.");
+      }
+      throw error;
+    }
   },
 
   async getChatHistory(modelId: string) {

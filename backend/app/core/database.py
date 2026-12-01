@@ -1,4 +1,5 @@
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
+import asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy import text
@@ -26,15 +27,18 @@ def _build_async_db_config(raw_url: str) -> tuple[str, dict]:
     parts = urlsplit(url)
     query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
     sslmode = query_params.pop("sslmode", None)
+    query_params.pop("channel_binding", None)  # libpq option; asyncpg does not accept it
     clean_url = urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(query_params), parts.fragment)
     )
 
     connect_args: dict = {}
+    connect_args["timeout"] = 15  # asyncpg's connection timeout (seconds)
     hostname = (parts.hostname or "").lower()
     is_supabase = "supabase.co" in hostname or "supabase.com" in hostname
+    is_neon = hostname.endswith(".neon.tech")
 
-    if is_supabase or sslmode in ("require", "verify-ca", "verify-full"):
+    if is_supabase or is_neon or sslmode in ("require", "verify-ca", "verify-full"):
         connect_args["ssl"] = "require"
 
     # Supabase PgBouncer transaction pooler (port 6543) requires disabling asyncpg statement cache
@@ -49,6 +53,7 @@ engine = create_async_engine(
     _db_url,
     echo=False,
     pool_pre_ping=True,
+    pool_recycle=240,
     connect_args=_connect_args,
 )
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
