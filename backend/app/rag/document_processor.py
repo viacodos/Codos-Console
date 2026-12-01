@@ -2,21 +2,34 @@ import csv
 import io
 import json
 from pathlib import Path
-from pypdf import PdfReader
-from docx import Document as DocxDocument
+
+
+def resolve_document_path(file_path: str) -> Path:
+    """Resolve legacy relative paths against backend/, independent of Uvicorn's cwd."""
+    path = Path(file_path)
+    if path.is_absolute():
+        return path
+    backend_root = Path(__file__).resolve().parents[2]
+    backend_path = backend_root / path
+    if backend_path.exists():
+        return backend_path
+    repo_path = backend_root.parent / path
+    return repo_path if repo_path.exists() else backend_path
 
 
 def extract_text_from_file(file_path: str) -> str:
     """Extracts clean plain text from PDF, DOCX, CSV, JSONL, YAML, MD, or TXT."""
-    path = Path(file_path)
+    path = resolve_document_path(file_path)
     ext = path.suffix.lower()
 
     if ext == ".pdf":
+        from pypdf import PdfReader
         reader = PdfReader(str(path))
         pages = [page.extract_text() or "" for page in reader.pages]
         return "\n\n".join(pages).strip()
 
     if ext == ".docx":
+        from docx import Document as DocxDocument
         doc = DocxDocument(str(path))
         paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
         return "\n\n".join(paragraphs).strip()

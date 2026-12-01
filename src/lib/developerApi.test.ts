@@ -11,10 +11,10 @@ describe("marketplace integration metadata", () => {
       },
     });
 
-    expect(metadata.gateway_url).toBe("http://localhost:8010/api/v1/gateway/currency-api");
+    expect(metadata.gateway_url).toBe("http://localhost:8000/api/v1/gateway/currency-api");
     expect(metadata.public_page_url).toBe("/apis/currency-api");
     expect(metadata.integration_snippets.curl).toContain(
-      "curl --request POST 'http://localhost:8010/api/v1/gateway/currency-api/v1/rates'",
+      "curl --request POST 'http://localhost:8000/api/v1/gateway/currency-api/v1/rates'",
     );
     expect(metadata.integration_snippets.typescript).toContain('"X-CODOS-API-Key"');
     expect(metadata.integration_snippets.python).not.toContain("developer.example");
@@ -30,7 +30,7 @@ describe("marketplace integration metadata", () => {
 
     expect(metadata.public_page_url).toBe("/models/text-model");
     expect(metadata.integration_snippets.curl).toContain(
-      "curl --request POST 'http://localhost:8010/api/v1/gateway/text-model/v1/infer'",
+      "curl --request POST 'http://localhost:8000/api/v1/gateway/text-model/v1/infer'",
     );
     expect(metadata.integration_snippets.python).toContain('json={"input": "your input"}');
   });
