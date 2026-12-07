@@ -1070,7 +1070,8 @@ export const Step3Routing: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 self-end sm:self-center">
-                <select
+                <Select
+                  size="sm"
                   aria-label={`Keypad key for ${dept.name}`}
                   value={dept.keypadDigit || ""}
                   onChange={(e) =>
@@ -1078,14 +1079,9 @@ export const Step3Routing: React.FC = () => {
                       keypadDigit: e.target.value || undefined,
                     })
                   }
-                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#14B8A6] focus:outline-none cursor-pointer"
-                >
-                  {dtmfOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={dtmfOptions}
+                  className="w-44"
+                />
                 <button
                   onClick={() => removeDepartment(dept.id)}
                   className="p-2 text-slate-500 hover:text-rose-400 transition cursor-pointer"
@@ -1824,7 +1820,11 @@ export const Step6CalendarAndPhone: React.FC = () => {
   const [provisionError, setProvisionError] = useState<string | null>(null);
   const [showCheckout, setShowCheckout] = useState(false);
   const [otpInput, setOtpInput] = useState("");
+  const [otpChannel, setOtpChannel] = useState<"sms" | "call">("sms");
+  const [otpMode, setOtpMode] = useState<"twilio" | "dev" | null>(null);
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
   const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -1930,22 +1930,56 @@ export const Step6CalendarAndPhone: React.FC = () => {
     if (!state.forwardingNumber.trim()) return;
     setIsSendingOtp(true);
     setOtpError(null);
-    await api.triggerOtpVerification(state.forwardingNumber);
-    setIsSendingOtp(false);
-    setOtpSent(true);
+    try {
+      const res = await api.triggerOtpVerification(
+        state.forwardingNumber,
+        otpChannel,
+        state.timezone
+      );
+      setOtpMode(res.mode);
+      setOtpDevCode(res.demoCode || null);
+      setOtpSent(true);
+    } catch (err) {
+      setOtpError(
+        err instanceof Error
+          ? err.message
+          : "Could not send verification code."
+      );
+    } finally {
+      setIsSendingOtp(false);
+    }
   };
 
   const handleVerifyOtp = async () => {
+    if (!state.forwardingNumber.trim() || !otpInput.trim()) return;
+    setIsVerifyingOtp(true);
+    setOtpError(null);
     try {
-      const result = await api.verifyOtpCode(state.forwardingNumber, otpInput);
+      const result = await api.verifyOtpCode(
+        state.forwardingNumber,
+        otpInput,
+        undefined,
+        state.timezone
+      );
       if (result.verified) {
         state.setNumberVerified(true);
+        setOtpDevCode(null);
         setOtpError(null);
       } else {
-        setOtpError("Invalid code. Use demo code 4829.");
+        setOtpError(
+          otpMode === "dev" && otpDevCode
+            ? "Invalid code. Enter the dev code shown above."
+            : "Invalid or expired verification code. Please check and try again."
+        );
       }
-    } catch {
-      setOtpError("Verification request failed. Please try again.");
+    } catch (err) {
+      setOtpError(
+        err instanceof Error
+          ? err.message
+          : "Verification request failed. Please try again."
+      );
+    } finally {
+      setIsVerifyingOtp(false);
     }
   };
 
@@ -2011,6 +2045,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
         virtualPhoneNumber: response.virtualPhoneNumber,
         telephonySetupType: state.telephonySetupType,
         forwardingNumber: state.forwardingNumber,
+        selectedCarrierId: state.selectedCarrierId,
+        isNumberVerified: state.isNumberVerified,
         phoneCountry: state.phoneCountry,
         timezone: state.timezone,
         planTier: state.planTier,
@@ -2373,7 +2409,14 @@ export const Step6CalendarAndPhone: React.FC = () => {
                     label="Your Existing Business Phone Number"
                     placeholder="e.g., +94 77 123 4567 or +1 (555) 234-5678"
                     value={state.forwardingNumber}
-                    onChange={(e) => state.setForwardingNumber(e.target.value)}
+                    onChange={(e) => {
+                      state.setForwardingNumber(e.target.value);
+                      state.setNumberVerified(false);
+                      setOtpSent(false);
+                      setOtpInput("");
+                      setOtpError(null);
+                      setOtpDevCode(null);
+                    }}
                   />
                   <p className="text-[11px] text-slate-400 mt-1.5">
                     We bind an AI routing bridge number to accept forwarded
@@ -2427,61 +2470,107 @@ export const Step6CalendarAndPhone: React.FC = () => {
                 </div>
               )}
 
-              <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <KeyRound className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h5 className="text-xs font-bold text-white uppercase tracking-wider">
-                        Caller-ID Ownership Verification
-                      </h5>
-                      {state.isNumberVerified ? (
-                        <Badge variant="success">Verified</Badge>
+              <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <KeyRound className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h5 className="text-xs font-bold text-white uppercase tracking-wider">
+                          Caller-ID Ownership Verification
+                        </h5>
+                        {state.isNumberVerified ? (
+                          <Badge variant="success">Verified</Badge>
+                        ) : (
+                          <Badge variant="warning">Recommended</Badge>
+                        )}
+                        {otpMode === "twilio" && otpSent && !state.isNumberVerified && (
+                          <Badge variant="info">Twilio Verify Live</Badge>
+                        )}
+                        {otpMode === "dev" && otpDevCode && !state.isNumberVerified && (
+                          <Badge variant="default">Dev OTP: {otpDevCode}</Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        {state.isNumberVerified
+                          ? `Line ${state.forwardingNumber} is verified for seamless Call-Divert.`
+                          : "Verify ownership via SMS or automated Voice Call (use Voice Call for office landlines)."}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!state.isNumberVerified && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!otpSent ? (
+                        <>
+                          <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setOtpChannel("sms")}
+                              className={cn(
+                                "px-2.5 py-1 rounded-md font-semibold transition cursor-pointer",
+                                otpChannel === "sms"
+                                  ? "bg-[#14B8A6] text-[#0F172A]"
+                                  : "text-slate-400 hover:text-white"
+                              )}
+                            >
+                              SMS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOtpChannel("call")}
+                              className={cn(
+                                "px-2.5 py-1 rounded-md font-semibold transition cursor-pointer",
+                                otpChannel === "call"
+                                  ? "bg-[#14B8A6] text-[#0F172A]"
+                                  : "text-slate-400 hover:text-white"
+                              )}
+                            >
+                              Voice Call
+                            </button>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={!state.forwardingNumber.trim()}
+                            isLoading={isSendingOtp}
+                            onClick={handleSendOtp}
+                          >
+                            Send {otpChannel === "call" ? "Voice" : "SMS"} OTP
+                          </Button>
+                        </>
                       ) : (
-                        <Badge variant="warning">Recommended</Badge>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Enter 6-digit code"
+                            value={otpInput}
+                            onChange={(e) => setOtpInput(e.target.value)}
+                            className="w-36 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-[#14B8A6] focus:outline-none"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            isLoading={isVerifyingOtp}
+                            onClick={handleVerifyOtp}
+                          >
+                            Verify
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            isLoading={isSendingOtp}
+                            onClick={handleSendOtp}
+                          >
+                            Resend
+                          </Button>
+                        </div>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {state.isNumberVerified
-                        ? `Line ${state.forwardingNumber} is verified for seamless Call-Divert.`
-                        : "Verify ownership via SMS/Voice code (Demo OTP: 4829)."}
-                    </p>
-                  </div>
+                  )}
                 </div>
-
-                {!state.isNumberVerified && (
-                  <div className="flex items-center gap-2">
-                    {!otpSent ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={!state.forwardingNumber.trim()}
-                        isLoading={isSendingOtp}
-                        onClick={handleSendOtp}
-                      >
-                        Send OTP Code
-                      </Button>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          placeholder="Code (4829)"
-                          value={otpInput}
-                          onChange={(e) => setOtpInput(e.target.value)}
-                          className="w-28 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleVerifyOtp}
-                        >
-                          Verify
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
 
               {otpError && (

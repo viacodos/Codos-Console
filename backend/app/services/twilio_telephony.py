@@ -5,6 +5,8 @@ Cleanly separates Twilio REST calls from Vapi binding so additional carriers
 sandbox preview numbers when Twilio credentials are not configured yet.
 """
 
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import logging
 import re
 from typing import Any, Optional
@@ -14,7 +16,9 @@ import httpx
 from app.core.config import settings
 
 TWILIO_API_BASE = "https://api.twilio.com/2010-04-01"
+TWILIO_VERIFY_BASE = "https://verify.twilio.com/v2"
 logger = logging.getLogger("call_colleague.twilio")
+_cached_verify_service_sid: Optional[str] = None
 
 SUPPORTED_COUNTRIES = {"US", "GB", "AU"}
 NUMBER_TYPE_SEGMENTS = {
@@ -339,3 +343,176 @@ async def release_twilio_number(phone_number_sid: str) -> bool:
     except Exception as exc:
         logger.warning("Twilio number release error for %s: %s", phone_number_sid, exc)
         return False
+
+
+def _extract_twilio_error(res: httpx.Response) -> str:
+    msg = res.text[:300]
+    try:
+        msg = res.json().get("message") or msg
+    except Exception:
+        pass
+    return msg
+
+
+async def ensure_verify_service_sid() -> Optional[str]:
+    """Returns configured TWILIO_VERIFY_SERVICE_SID or auto-discovers/creates a CallColleague Verify service."""
+    global _cached_verify_service_sid
+    if settings.TWILIO_VERIFY_SERVICE_SID:
+        return settings.TWILIO_VERIFY_SERVICE_SID
+    if not is_twilio_configured():
+        return None
+    if _cached_verify_service_sid:
+        return _cached_verify_service_sid
+
+    auth = (settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            list_res = await client.get(
+                f"{TWILIO_VERIFY_BASE}/Services",
+                auth=auth,
+                params={"PageSize": 20},
+            )
+            if list_res.status_code >= 400:
+                raise RuntimeError(
+                    f"Twilio Verify service lookup failed ({list_res.status_code}): {_extract_twilio_error(list_res)}"
+                )
+            services = list_res.json().get("services") or []
+            picked = next(
+                (
+                    s
+                    for s in services
+                    if "callcolleague" in str(s.get("friendly_name", "")).lower()
+                ),
+                services[0] if services else None,
+            )
+            if picked and picked.get("sid"):
+                _cached_verify_service_sid = picked["sid"]
+                return _cached_verify_service_sid
+
+            create_res = await client.post(
+                f"{TWILIO_VERIFY_BASE}/Services",
+                auth=auth,
+                data={"FriendlyName": "CallColleague"},
+            )
+            if create_res.status_code >= 400:
+                raise RuntimeError(
+                    f"Twilio Verify service creation failed ({create_res.status_code}): {_extract_twilio_error(create_res)}"
+                )
+            sid = create_res.json().get("sid")
+            if sid:
+                _cached_verify_service_sid = sid
+            return sid
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        logger.warning("Twilio Verify service setup error: %s", exc)
+        raise RuntimeError(f"Could not initialize Twilio Verify service: {exc}") from exc
+
+
+async def send_twilio_verify_otp(phone_e164: str, channel: str = "sms") -> dict[str, Any]:
+    """Sends a real OTP verification SMS or automated voice call via Twilio Verify v2."""
+    ch = "call" if (channel or "").lower() == "call" else "sms"
+    service_sid = await ensure_verify_service_sid()
+    if not service_sid:
+        raise RuntimeError("Twilio Verify is not configured.")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            f"{TWILIO_VERIFY_BASE}/Services/{service_sid}/Verifications",
+            auth=(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN),
+            data={"To": phone_e164, "Channel": ch},
+        )
+    if res.status_code >= 400:
+        raise RuntimeError(
+            f"Twilio Verify send failed ({res.status_code}): {_extract_twilio_error(res)}"
+        )
+    data = res.json()
+    return {
+        "sent": True,
+        "mode": "twilio",
+        "channel": ch,
+        "to": phone_e164,
+        "status": data.get("status", "pending"),
+    }
+
+
+async def check_twilio_verify_otp(phone_e164: str, code: str) -> dict[str, Any]:
+    """Verifies a user-submitted OTP code via Twilio Verify v2 VerificationCheck."""
+    service_sid = await ensure_verify_service_sid()
+    if not service_sid:
+        raise RuntimeError("Twilio Verify is not configured.")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        res = await client.post(
+            f"{TWILIO_VERIFY_BASE}/Services/{service_sid}/VerificationCheck",
+            auth=(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN),
+            data={"To": phone_e164, "Code": code},
+        )
+    if res.status_code == 404:
+        return {"verified": False, "mode": "twilio", "status": "expired"}
+    if res.status_code >= 400:
+        raise RuntimeError(
+            f"Twilio Verify check failed ({res.status_code}): {_extract_twilio_error(res)}"
+        )
+    data = res.json()
+    return {
+        "verified": data.get("status") == "approved",
+        "mode": "twilio",
+        "status": data.get("status", "pending"),
+    }
+
+
+async def find_recent_inbound_twilio_call(
+    to_number: str, since_utc: datetime
+) -> Optional[dict[str, Any]]:
+    """Checks Twilio recent call logs for an inbound call arriving on `to_number` since `since_utc`."""
+    if not is_twilio_configured() or not to_number:
+        return None
+    cleaned_to = re.sub(r"[^\d+]", "", to_number)
+    if not cleaned_to.startswith("+"):
+        return None
+
+    date_filter = (since_utc - timedelta(days=1)).strftime("%Y-%m-%d")
+    url = f"{TWILIO_API_BASE}/Accounts/{settings.TWILIO_ACCOUNT_SID}/Calls.json"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            res = await client.get(
+                url,
+                auth=(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN),
+                params={"To": cleaned_to, "StartTime>": date_filter, "PageSize": 10},
+            )
+        if res.status_code >= 400:
+            return None
+        calls = res.json().get("calls") or []
+        threshold = since_utc - timedelta(seconds=15)
+        for call in calls:
+            direction = str(call.get("direction") or "").lower()
+            call_status = str(call.get("status") or "").lower()
+            if not direction.startswith("inbound"):
+                continue
+            if call_status not in ("ringing", "in-progress", "completed"):
+                continue
+            raw_ts = call.get("start_time") or call.get("date_created")
+            if not raw_ts:
+                continue
+            try:
+                call_dt = parsedate_to_datetime(str(raw_ts))
+                if call_dt.tzinfo is None:
+                    call_dt = call_dt.replace(tzinfo=timezone.utc)
+                else:
+                    call_dt = call_dt.astimezone(timezone.utc)
+            except Exception:
+                continue
+            if call_dt >= threshold:
+                return {
+                    "callSid": call.get("sid"),
+                    "callerPhone": call.get("from_formatted")
+                    or call.get("from")
+                    or "Inbound Caller",
+                    "status": call_status,
+                    "detectedAt": call_dt.isoformat(),
+                }
+        return None
+    except Exception as exc:
+        logger.warning("Twilio recent inbound call check failed: %s", exc)
+        return None

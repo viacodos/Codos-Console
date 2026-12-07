@@ -44,8 +44,13 @@ import {
   Square,
   UploadCloud,
   AlertCircle,
+  KeyRound,
+  Radio,
+  BarChart3,
+  Download,
 } from "lucide-react";
-import { speakWithPersona, stopPersonaSpeech, useGoogleAuth } from "./hooks";
+import { api, speakWithPersona, stopPersonaSpeech, useGoogleAuth } from "./hooks";
+import { DeveloperApiView } from "./DeveloperApiView";
 import {
   useAdminStore,
   useCallColleagueNavigation,
@@ -54,6 +59,9 @@ import {
   BillingCycle,
   CallLogItem,
   AppointmentItem,
+  CustomerUsageSummary,
+  MinuteRechargeEntry,
+  PlatformUsageSummary,
   ServiceItem,
   DepartmentRoute,
   KnowledgeFAQ,
@@ -80,8 +88,10 @@ export type AdminTabType =
   | "overview"
   | "calls"
   | "bookings"
+  | "usage"
   | "settings"
-  | "telephony";
+  | "telephony"
+  | "api";
 
 const PLAN_QUOTA_CONFIG: Record<
   PlanTier,
@@ -139,9 +149,17 @@ function parseCallDurationSeconds(raw: string): number {
 }
 
 export const MetricsOverview: React.FC = () => {
-  const { user, callLogs, appointments, setAdminPlanTier } = useAdminStore();
+  const { user, callLogs, appointments, setAdminPlanTier, updateUser } =
+    useAdminStore();
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
+  const [selectedMonth, setSelectedMonth] = useState<string>("current");
+  const [serverUsage, setServerUsage] = useState<CustomerUsageSummary | null>(
+    null
+  );
+  const [availableMonths, setAvailableMonths] = useState<string[]>([]);
+  const [recharges, setRecharges] = useState<MinuteRechargeEntry[]>([]);
+  const [isRecharging, setIsRecharging] = useState(false);
   const [rechargeModalOpen, setRechargeModalOpen] = useState(false);
   const [rechargeToast, setRechargeToast] = useState<string | null>(null);
   const [rechargeByAgent, setRechargeByAgent] = useState<
@@ -158,34 +176,81 @@ export const MetricsOverview: React.FC = () => {
     }
   });
 
-  const totalCalls = callLogs.length;
-  const bookedCalls = callLogs.filter((c) => c.status === "booked").length;
-  const conversionRate =
-    totalCalls > 0 ? Math.round((bookedCalls / totalCalls) * 100) : 0;
+  const userId = user?.id;
+  const isRealTenant = Boolean(userId && !userId.startsWith("ag_demo_"));
 
-  const confirmedAppointments = appointments.filter(
-    (a) => a.status !== "cancelled"
-  );
-  const estimatedRevenue = confirmedAppointments.reduce(
-    (acc, curr) => acc + curr.price,
-    0
-  );
+  useEffect(() => {
+    if (!isRealTenant || !userId) return;
+    let cancelled = false;
+    api
+      .getAgentUsage(
+        userId,
+        selectedMonth === "current" ? undefined : selectedMonth
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setServerUsage(res.usage);
+        setAvailableMonths(res.availableMonths || []);
+        setRecharges(res.recharges || []);
+      })
+      .catch(() => {
+        // Fallback to local callLogs calculation when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRealTenant, userId, selectedMonth, callLogs.length, user?.planTier]);
 
-  const totalTalkSeconds = callLogs.reduce(
+  const activeServerUsage =
+    isRealTenant && serverUsage && serverUsage.tenantId === userId
+      ? serverUsage
+      : null;
+
+  const fallbackTotalCalls = callLogs.length;
+  const fallbackBookedCalls = callLogs.filter(
+    (c) => c.status === "booked"
+  ).length;
+  const fallbackTotalTalkSeconds = callLogs.reduce(
     (acc, c) => acc + parseCallDurationSeconds(c.duration),
     0
   );
-  const exactTalkMinutes = Number((totalTalkSeconds / 60).toFixed(1));
-  const billedVoiceMinutes = callLogs.reduce(
+  const fallbackBilledMinutes = callLogs.reduce(
     (acc, c) =>
       acc + Math.max(1, Math.ceil(parseCallDurationSeconds(c.duration) / 60)),
     0
   );
+  const confirmedAppointments = appointments.filter(
+    (a) => a.status !== "cancelled"
+  );
+  const fallbackEstimatedRevenue = confirmedAppointments.reduce(
+    (acc, curr) => acc + curr.price,
+    0
+  );
+
+  const totalCalls = activeServerUsage
+    ? activeServerUsage.totalCalls
+    : fallbackTotalCalls;
+  const conversionRate = activeServerUsage
+    ? activeServerUsage.conversionRate
+    : fallbackTotalCalls > 0
+      ? Math.round((fallbackBookedCalls / fallbackTotalCalls) * 100)
+      : 0;
+  const exactTalkMinutes = activeServerUsage
+    ? activeServerUsage.exactTalkMinutes
+    : Number((fallbackTotalTalkSeconds / 60).toFixed(1));
+  const billedVoiceMinutes = activeServerUsage
+    ? activeServerUsage.billedMinutes
+    : fallbackBilledMinutes;
+  const estimatedRevenue = activeServerUsage
+    ? activeServerUsage.capturedBookingValueUsd
+    : fallbackEstimatedRevenue;
 
   const activeTier: PlanTier = user?.planTier || "growth";
   const planCfg = PLAN_QUOTA_CONFIG[activeTier] || PLAN_QUOTA_CONFIG.growth;
   const agentKey = user?.id || "default";
-  const extraRechargeMinutes = rechargeByAgent[agentKey] || 0;
+  const extraRechargeMinutes = activeServerUsage
+    ? activeServerUsage.rechargeMinutesBalance
+    : user?.rechargeMinutesBalance ?? (rechargeByAgent[agentKey] || 0);
   const effectiveLimitMinutes = planCfg.limitMinutes + extraRechargeMinutes;
   const activePlanPrice =
     billingCycle === "annual"
@@ -206,9 +271,54 @@ export const MetricsOverview: React.FC = () => {
     Math.round((billedVoiceMinutes / effectiveLimitMinutes) * 1000) / 10
   );
 
-  const handleApplyRecharge = (packId: string) => {
+  const handleApplyRecharge = async (packId: string) => {
     const pack = RECHARGE_PACKS.find((p) => p.id === packId);
     if (!pack) return;
+
+    if (isRealTenant && userId) {
+      setIsRecharging(true);
+      try {
+        const res = await api.rechargeAgentMinutes(userId, packId);
+        updateUser({ rechargeMinutesBalance: res.rechargeMinutesBalance });
+        setRecharges((prev) => [res.recharge, ...prev]);
+        setServerUsage((prev) =>
+          prev
+            ? {
+                ...prev,
+                rechargeMinutesBalance: res.rechargeMinutesBalance,
+                effectiveLimitMinutes:
+                  prev.planLimitMinutes + res.rechargeMinutesBalance,
+                remainingMinutes: Math.max(
+                  0,
+                  prev.planLimitMinutes +
+                    res.rechargeMinutesBalance -
+                    prev.billedMinutes
+                ),
+                overageMinutes: Math.max(
+                  0,
+                  prev.billedMinutes -
+                    (prev.planLimitMinutes + res.rechargeMinutesBalance)
+                ),
+              }
+            : null
+        );
+        setRechargeModalOpen(false);
+        setRechargeToast(
+          `Saved +${pack.minutes} voice minutes (${pack.name} — $${pack.price}, valid 90 days) to ${
+            user?.businessName || "this workspace"
+          }.`
+        );
+        setTimeout(() => setRechargeToast(null), 4500);
+      } catch (err) {
+        setRechargeToast(
+          err instanceof Error ? err.message : "Failed to save minute top-up."
+        );
+      } finally {
+        setIsRecharging(false);
+      }
+      return;
+    }
+
     setRechargeByAgent((prev) => {
       const next = {
         ...prev,
@@ -347,6 +457,20 @@ export const MetricsOverview: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isRealTenant && (
+              <Select
+                size="sm"
+                aria-label="Filter billing month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                options={[
+                  { value: "current", label: "Current Month" },
+                  ...availableMonths.map((m) => ({ value: m, label: m })),
+                  { value: "all", label: "All Time" },
+                ]}
+                className="min-w-[145px]"
+              />
+            )}
             <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-semibold">
               <button
                 type="button"
@@ -496,7 +620,8 @@ export const MetricsOverview: React.FC = () => {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => handleApplyRecharge(pack.id)}
+                  isLoading={isRecharging}
+                  onClick={() => void handleApplyRecharge(pack.id)}
                   className="shrink-0"
                 >
                   Add ${pack.price}
@@ -516,6 +641,30 @@ export const MetricsOverview: React.FC = () => {
             </strong>{" "}
             ({planCfg.label}).
           </div>
+
+          {recharges.length > 0 && (
+            <div className="pt-2 border-t border-slate-800">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                Recent Persisted Top-Ups
+              </p>
+              <div className="space-y-1.5 max-h-32 overflow-y-auto">
+                {recharges.slice(0, 5).map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800"
+                  >
+                    <span className="text-slate-200 font-medium">
+                      {r.packName} (+{r.minutes}m)
+                    </span>
+                    <span className="text-slate-400">
+                      ${r.priceUsd.toFixed(2)} • Exp{" "}
+                      {r.expiresAt ? r.expiresAt.slice(0, 10) : "90d"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
     </div>
@@ -1229,10 +1378,494 @@ export const BookingsManager: React.FC<BookingsManagerProps> = ({
   );
 };
 
-export const AgentSettingsView: React.FC = () => {
+export const CustomerUsageView: React.FC<{ onOpenCustomer: () => void }> = ({
+  onOpenCustomer,
+}) => {
+  const { user, selectAgent, updateUser } = useAdminStore();
+
+  const [selectedMonth, setSelectedMonth] = useState<string>("current");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [summary, setSummary] = useState<PlatformUsageSummary | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [rechargeTarget, setRechargeTarget] =
+    useState<CustomerUsageSummary | null>(null);
+  const [isRecharging, setIsRecharging] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getPlatformUsageSummary(
+        selectedMonth === "current" ? undefined : selectedMonth
+      )
+      .then((res) => {
+        if (cancelled) return;
+        setSummary(res);
+        setErrorMsg(null);
+        setIsLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Could not load customer usage summary."
+        );
+        setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMonth, refreshNonce]);
+
+  const customers = (summary?.customers || []).filter((c) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.businessName.toLowerCase().includes(q) ||
+      c.virtualPhoneNumber.toLowerCase().includes(q) ||
+      c.planLabel.toLowerCase().includes(q) ||
+      c.industry.toLowerCase().includes(q) ||
+      (c.customIndustry || "").toLowerCase().includes(q)
+    );
+  });
+
+  const handleQuickRecharge = async (packId: string) => {
+    if (!rechargeTarget) return;
+    setIsRecharging(true);
+    try {
+      const res = await api.rechargeAgentMinutes(
+        rechargeTarget.tenantId,
+        packId
+      );
+      if (user?.id === rechargeTarget.tenantId) {
+        updateUser({ rechargeMinutesBalance: res.rechargeMinutesBalance });
+      }
+      setToastMsg(
+        `Credited +${res.recharge.minutes}m (${res.recharge.packName}) to ${rechargeTarget.businessName}.`
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+      setRechargeTarget(null);
+      setRefreshNonce((n) => n + 1);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not recharge customer."
+      );
+    } finally {
+      setIsRecharging(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!customers.length) return;
+    const headers = [
+      "Customer",
+      "Industry",
+      "Phone",
+      "Plan",
+      "Active",
+      "Month",
+      "Calls",
+      "Bookings",
+      "TalkMins",
+      "BilledMins",
+      "QuotaMins",
+      "RechargeMins",
+      "OverageMins",
+      "OverageUSD",
+      "EstRevenueUSD",
+      "EstCostUSD",
+      "EstMarginUSD",
+      "Status",
+    ];
+    const rows = customers.map((c) => [
+      `"${c.businessName.replace(/"/g, '""')}"`,
+      c.industry === "custom" && c.customIndustry ? c.customIndustry : c.industry,
+      c.virtualPhoneNumber,
+      c.planLabel,
+      c.agentActive ? "Active" : "Paused",
+      c.month,
+      c.totalCalls,
+      c.bookedCalls,
+      c.exactTalkMinutes,
+      c.billedMinutes,
+      c.planLimitMinutes,
+      c.rechargeMinutesBalance,
+      c.overageMinutes,
+      c.overageCostUsd.toFixed(2),
+      c.estimatedRevenueUsd.toFixed(2),
+      c.estimatedWholesaleCostUsd.toFixed(2),
+      c.estimatedMarginUsd.toFixed(2),
+      c.alertLevel,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `call-colleague-customer-usage-${summary?.month || "current"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const totals = summary?.totals;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Card className="p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-slate-400">
+              Active Customers
+            </span>
+            <Building2 className="w-4 h-4 text-[#14B8A6]" />
+          </div>
+          <p className="text-2xl font-extrabold text-white">
+            {totals?.activeCustomers ?? 0} / {totals?.totalCustomers ?? 0}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {totals?.customersAtOrOverWarning ?? 0} at ≥80% quota
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-slate-400">
+              Total Billed Voice Mins
+            </span>
+            <Clock className="w-4 h-4 text-[#14B8A6]" />
+          </div>
+          <p className="text-2xl font-extrabold text-white">
+            {(totals?.totalBilledMinutes ?? 0).toLocaleString()} mins
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            {totals?.totalCalls ?? 0} calls •{" "}
+            {(totals?.totalOverageMinutes ?? 0).toLocaleString()} overage mins
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-slate-400">
+              Est. Billing Revenue
+            </span>
+            <DollarSign className="w-4 h-4 text-amber-400" />
+          </div>
+          <p className="text-2xl font-extrabold text-white">
+            ${(totals?.totalEstimatedRevenueUsd ?? 0).toFixed(2)}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            MRR ${(totals?.totalPlanMrrUsd ?? 0).toFixed(0)} + Overage $
+            {(totals?.totalOverageCostUsd ?? 0).toFixed(2)}
+          </p>
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-xs font-semibold text-slate-400">
+              Est. Net Margin
+            </span>
+            <TrendingUp className="w-4 h-4 text-emerald-400" />
+          </div>
+          <p className="text-2xl font-extrabold text-emerald-300">
+            ${(totals?.totalEstimatedMarginUsd ?? 0).toFixed(2)}
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Est. Vapi + Twilio cost: $
+            {(totals?.totalEstimatedWholesaleCostUsd ?? 0).toFixed(2)}
+          </p>
+        </Card>
+      </div>
+
+      <Card>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 className="text-lg font-bold text-white flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-[#14B8A6]" /> Customer-Wise AI
+              Agent Usage ({summary?.month || "Current Month"})
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Server-side monthly call minutes, top-up balances, overages, and
+              estimated wholesale margins per client.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Filter customer or number..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-8 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white focus:border-[#14B8A6] focus:outline-none w-52"
+              />
+            </div>
+
+            <Select
+              size="sm"
+              aria-label="Select usage billing month"
+              value={selectedMonth}
+              onChange={(e) => {
+                setIsLoading(true);
+                setSelectedMonth(e.target.value);
+              }}
+              options={[
+                { value: "current", label: "Current Month" },
+                ...(summary?.availableMonths || []).map((m) => ({
+                  value: m,
+                  label: m,
+                })),
+                { value: "all", label: "All Time" },
+              ]}
+              className="min-w-[150px]"
+            />
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={customers.length === 0}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </Button>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              isLoading={isLoading}
+              onClick={() => {
+                setIsLoading(true);
+                setRefreshNonce((n) => n + 1);
+              }}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Refresh</span>
+            </Button>
+          </div>
+        </div>
+
+        {toastMsg && (
+          <div className="mb-4 p-3 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/35 text-xs text-[#2DD4BF] flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#14B8A6] shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {isLoading && customers.length === 0 ? (
+          <p className="text-xs text-slate-400 py-8 text-center">
+            Loading server-side usage metrics...
+          </p>
+        ) : customers.length === 0 ? (
+          <p className="text-xs text-slate-400 py-8 text-center">
+            No matching customer workspaces found.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                  <th className="py-3 pr-4">Customer</th>
+                  <th className="py-3 pr-4">Plan</th>
+                  <th className="py-3 pr-4">Calls / Booked</th>
+                  <th className="py-3 pr-4 min-w-[200px]">Voice Quota Usage</th>
+                  <th className="py-3 pr-4">Overage / Bill</th>
+                  <th className="py-3 pr-4">Est. Cost / Margin</th>
+                  <th className="py-3 pr-4">Status</th>
+                  <th className="py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {customers.map((c) => (
+                  <tr
+                    key={c.tenantId}
+                    className="hover:bg-slate-900/50 transition"
+                  >
+                    <td className="py-3.5 pr-4">
+                      <div className="font-bold text-white">
+                        {c.businessName}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {c.industry === "custom" && c.customIndustry
+                          ? c.customIndustry
+                          : c.industry}{" "}
+                        •{" "}
+                        <span className="font-mono text-[#14B8A6]">
+                          {c.virtualPhoneNumber}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <Badge variant="info">{c.planLabel}</Badge>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        ${c.monthlyPrice}/mo
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <div className="font-semibold text-white">
+                        {c.totalCalls} calls
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {c.bookedCalls} booked ({c.conversionRate}%)
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <div className="flex items-center justify-between text-[11px] mb-1">
+                        <span className="font-semibold text-white">
+                          {c.billedMinutes} / {c.effectiveLimitMinutes}m
+                        </span>
+                        <span className="text-slate-400">{c.usagePct}%</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+                        <div
+                          className={cn(
+                            "h-full rounded-full",
+                            c.alertLevel === "exceeded"
+                              ? "bg-rose-500"
+                              : c.alertLevel === "warning"
+                                ? "bg-amber-400"
+                                : "bg-[#14B8A6]"
+                          )}
+                          style={{
+                            width: `${Math.max(
+                              c.usagePct,
+                              c.billedMinutes > 0 ? 4 : 0
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                      {c.rechargeMinutesBalance > 0 && (
+                        <span className="text-[10px] text-[#2DD4BF] mt-1 inline-block">
+                          +{c.rechargeMinutesBalance}m top-up active
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <div className="font-semibold text-white">
+                        ${c.estimatedRevenueUsd.toFixed(2)}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {c.overageMinutes > 0
+                          ? `${c.overageMinutes}m ($${c.overageCostUsd.toFixed(2)})`
+                          : "Within quota"}
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <div className="text-emerald-300 font-semibold">
+                        +${c.estimatedMarginUsd.toFixed(2)}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Cost ${c.estimatedWholesaleCostUsd.toFixed(2)}
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <Badge
+                        variant={
+                          c.alertLevel === "exceeded"
+                            ? "danger"
+                            : c.alertLevel === "warning"
+                              ? "warning"
+                              : "success"
+                        }
+                      >
+                        {c.alertLevel === "exceeded"
+                          ? "Over Quota"
+                          : c.alertLevel === "warning"
+                            ? "80%+ Alert"
+                            : c.agentActive
+                              ? "Healthy"
+                              : "Paused"}
+                      </Badge>
+                    </td>
+                    <td className="py-3.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            selectAgent(c.tenantId);
+                            onOpenCustomer();
+                          }}
+                        >
+                          Open
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setRechargeTarget(c)}
+                        >
+                          <Plus className="w-3 h-3" /> Top-Up
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        isOpen={!!rechargeTarget}
+        onClose={() => setRechargeTarget(null)}
+        title={`Top-Up Minutes — ${rechargeTarget?.businessName || ""}`}
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-slate-400">
+            Credits are persisted directly to PostgreSQL and roll over for 90
+            days.
+          </p>
+          {RECHARGE_PACKS.map((pack) => (
+            <div
+              key={pack.id}
+              className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3"
+            >
+              <div>
+                <div className="text-xs font-bold text-white">
+                  {pack.name} (+{pack.minutes} mins)
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {pack.effectiveRate} • {pack.description}
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                isLoading={isRecharging}
+                onClick={() => void handleQuickRecharge(pack.id)}
+              >
+                Add ${pack.price}
+              </Button>
+            </div>
+          ))}
+        </div>
+      </Modal>
+    </div>
+  );
+};
+
+export const AgentSettingsView: React.FC<{ focusTelephony?: boolean }> = ({
+  focusTelephony = false,
+}) => {
   const {
     user,
     vapiSyncStatus,
+    updateUser,
     publishToVapi,
     setAdminVoicePersona,
     setAdminLlmModel,
@@ -1249,8 +1882,32 @@ export const AgentSettingsView: React.FC = () => {
   } = useAdminStore();
 
   const [selectedCarrier, setSelectedCarrier] = useState(
-    CARRIER_FORWARDING_CODES[0].id
+    user?.selectedCarrierId || CARRIER_FORWARDING_CODES[0].id
   );
+  const [forwardingDraft, setForwardingDraft] = useState(
+    user?.forwardingNumber || ""
+  );
+  const [isSavingLine, setIsSavingLine] = useState(false);
+
+  const [otpChannel, setOtpChannel] = useState<"sms" | "call">("sms");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpMode, setOtpMode] = useState<"twilio" | "dev" | null>(null);
+  const [otpDevCode, setOtpDevCode] = useState<string | null>(null);
+  const [isSendingOtp, setIsSendingOtp] = useState(false);
+  const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+
+  const [fwdStatus, setFwdStatus] = useState<
+    "idle" | "listening" | "verified" | "expired"
+  >(user?.isNumberVerified ? "verified" : "idle");
+  const [fwdRemaining, setFwdRemaining] = useState(0);
+  const [fwdMessage, setFwdMessage] = useState<string | null>(null);
+  const [fwdSource, setFwdSource] = useState<"twilio" | "vapi" | null>(null);
+  const [fwdCallerPhone, setFwdCallerPhone] = useState<string | null>(null);
+  const [isStartingFwd, setIsStartingFwd] = useState(false);
+  const [isCheckingFwd, setIsCheckingFwd] = useState(false);
+
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [isPublishingVapi, setIsPublishingVapi] = useState(false);
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(
@@ -1260,6 +1917,53 @@ export const AgentSettingsView: React.FC = () => {
   useEffect(() => {
     return () => stopPersonaSpeech();
   }, []);
+
+  const userId = user?.id;
+  const forwardingDraftTrimmed = forwardingDraft.trim();
+  const existingForwarding = user?.forwardingNumber || "";
+
+  useEffect(() => {
+    if (fwdStatus !== "listening" || !userId) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await api.checkForwardingVerificationStatus(userId);
+        if (cancelled) return;
+        setFwdRemaining(res.remainingSeconds);
+        if (res.verified) {
+          setFwdStatus("verified");
+          setFwdSource(res.source || null);
+          setFwdCallerPhone(res.callerPhone || null);
+          setFwdMessage(
+            res.message ||
+              "Live call forwarding verified! Calls to your office line are reaching your AI receptionist."
+          );
+          updateUser({
+            isNumberVerified: true,
+            forwardingNumber: forwardingDraftTrimmed || existingForwarding,
+          });
+          triggerConfetti();
+        } else if (res.status === "expired") {
+          setFwdStatus("expired");
+          setFwdMessage(
+            res.message ||
+              "No forwarded call was detected within 2 minutes. Confirm your carrier star code was dialed and try again."
+          );
+        } else if (res.message) {
+          setFwdMessage(res.message);
+        }
+      } catch {
+        // Keep polling while listening window is active
+      }
+    };
+    const timer = window.setInterval(() => {
+      void poll();
+    }, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [fwdStatus, userId, forwardingDraftTrimmed, existingForwarding, updateUser]);
 
   const {
     connectGoogleCalendar,
@@ -1530,8 +2234,441 @@ export const AgentSettingsView: React.FC = () => {
     setFaqModalOpen(false);
   };
 
+  const targetOfficeLine = forwardingDraft.trim() || user.forwardingNumber || "";
+
+  const handleSaveOfficeLine = async () => {
+    setIsSavingLine(true);
+    try {
+      await api.updateAgentSettings(user.id, {
+        forwardingNumber: forwardingDraft.trim(),
+        selectedCarrierId: selectedCarrier,
+        isNumberVerified: false,
+      });
+      updateUser({
+        forwardingNumber: forwardingDraft.trim(),
+        selectedCarrierId: selectedCarrier,
+        isNumberVerified: false,
+      });
+      setOtpSent(false);
+      setOtpCode("");
+      setOtpDevCode(null);
+      setFwdStatus("idle");
+      showSaved("Saved business office line & carrier selection.");
+    } catch (err) {
+      setOtpError(
+        err instanceof Error ? err.message : "Failed to save office line."
+      );
+    } finally {
+      setIsSavingLine(false);
+    }
+  };
+
+  const handleSendAdminOtp = async () => {
+    if (!targetOfficeLine) {
+      setOtpError("Enter your office phone number first.");
+      return;
+    }
+    setIsSendingOtp(true);
+    setOtpError(null);
+    try {
+      const res = await api.triggerOtpVerification(
+        targetOfficeLine,
+        otpChannel,
+        user.timezone
+      );
+      setOtpMode(res.mode);
+      setOtpDevCode(res.demoCode || null);
+      setOtpSent(true);
+    } catch (err) {
+      setOtpError(
+        err instanceof Error ? err.message : "Failed to send OTP verification."
+      );
+    } finally {
+      setIsSendingOtp(false);
+    }
+  };
+
+  const handleVerifyAdminOtp = async () => {
+    if (!targetOfficeLine || !otpCode.trim()) return;
+    setIsVerifyingOtp(true);
+    setOtpError(null);
+    try {
+      const res = await api.verifyOtpCode(
+        targetOfficeLine,
+        otpCode,
+        user.id,
+        user.timezone
+      );
+      if (res.verified) {
+        updateUser({
+          isNumberVerified: true,
+          forwardingNumber: res.phoneNumber || targetOfficeLine,
+        });
+        setForwardingDraft(res.phoneNumber || targetOfficeLine);
+        setOtpSent(false);
+        setOtpCode("");
+        setOtpDevCode(null);
+        setFwdStatus("verified");
+        showSaved("Caller-ID ownership verified via OTP.");
+      } else {
+        setOtpError(
+          otpMode === "dev" && otpDevCode
+            ? "Invalid code. Enter the dev code shown above."
+            : "Invalid or expired verification code. Please check and try again."
+        );
+      }
+    } catch (err) {
+      setOtpError(
+        err instanceof Error ? err.message : "OTP verification failed."
+      );
+    } finally {
+      setIsVerifyingOtp(false);
+    }
+  };
+
+  const handleStartForwardingCheck = async () => {
+    setIsStartingFwd(true);
+    setOtpError(null);
+    try {
+      const res = await api.startForwardingVerification(
+        user.id,
+        targetOfficeLine || undefined,
+        selectedCarrier
+      );
+      setFwdStatus("listening");
+      setFwdRemaining(res.expiresInSeconds);
+      setFwdSource(null);
+      setFwdCallerPhone(null);
+      setFwdMessage(
+        `Listening for a test call on ${res.virtualPhoneNumber || user.virtualPhoneNumber}...`
+      );
+    } catch (err) {
+      setOtpError(
+        err instanceof Error
+          ? err.message
+          : "Could not start forwarding verification."
+      );
+    } finally {
+      setIsStartingFwd(false);
+    }
+  };
+
+  const handleCheckForwardingNow = async () => {
+    setIsCheckingFwd(true);
+    try {
+      const res = await api.checkForwardingVerificationStatus(user.id);
+      setFwdRemaining(res.remainingSeconds);
+      if (res.verified) {
+        setFwdStatus("verified");
+        setFwdSource(res.source || null);
+        setFwdCallerPhone(res.callerPhone || null);
+        setFwdMessage(
+          res.message || "Live call forwarding verified!"
+        );
+        updateUser({
+          isNumberVerified: true,
+          forwardingNumber: targetOfficeLine,
+        });
+        triggerConfetti();
+      } else if (res.status === "expired") {
+        setFwdStatus("expired");
+        setFwdMessage(res.message || "Verification window expired.");
+      } else if (res.message) {
+        setFwdMessage(res.message);
+      }
+    } catch (err) {
+      setOtpError(
+        err instanceof Error ? err.message : "Status check failed."
+      );
+    } finally {
+      setIsCheckingFwd(false);
+    }
+  };
+
+  const telephonyCard = (
+    <Card
+      className={
+        focusTelephony ? "border-[#14B8A6]/45 shadow-lg shadow-[#14B8A6]/5" : ""
+      }
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Smartphone className="w-4 h-4 text-[#14B8A6]" /> Carrier
+              Call-Divert & Verification
+            </h3>
+            {user.isNumberVerified ? (
+              <Badge variant="success">Verified</Badge>
+            ) : (
+              <Badge variant="warning">Not Verified</Badge>
+            )}
+          </div>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Forward your existing office line to{" "}
+            <strong className="text-white">{user.virtualPhoneNumber}</strong>
+          </p>
+        </div>
+        <div className="w-56">
+          <Select
+            value={selectedCarrier}
+            onChange={(e) => setSelectedCarrier(e.target.value)}
+            options={CARRIER_FORWARDING_CODES.map((c) => ({
+              value: c.id,
+              label: `${c.name} (${c.country})`,
+            }))}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end mb-4">
+        <div className="sm:col-span-3">
+          <Input
+            label="Business Office Line (to verify & forward)"
+            placeholder="e.g., +94 77 123 4567 or +1 (415) 890-1234"
+            value={forwardingDraft}
+            onChange={(e) => {
+              setForwardingDraft(e.target.value);
+              setOtpError(null);
+            }}
+          />
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          isLoading={isSavingLine}
+          onClick={handleSaveOfficeLine}
+          className="w-full"
+        >
+          Save Line
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5 text-xs mb-5">
+        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-slate-400">
+            Forward When Busy / Unanswered
+          </span>
+          <code className="text-sm font-mono font-bold text-[#14B8A6]">
+            {carrier.forwardBusyNoAnswer.replace("{AI_NUMBER}", cleanPhone)}
+          </code>
+        </div>
+        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-slate-400">Forward All Calls (24/7)</span>
+          <code className="text-sm font-mono font-bold text-[#2DD4BF]">
+            {carrier.forwardAll.replace("{AI_NUMBER}", cleanPhone)}
+          </code>
+        </div>
+        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+          <span className="text-slate-400">Cancel Call Forwarding</span>
+          <code className="text-sm font-mono font-bold text-rose-400">
+            {carrier.cancelForwarding}
+          </code>
+        </div>
+      </div>
+
+      {/* Section A: Caller-ID Ownership OTP (SMS or Voice Call) */}
+      <div className="p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-bold text-white uppercase tracking-wider">
+              1. Caller-ID Ownership OTP
+            </span>
+            {otpMode === "twilio" && (
+              <Badge variant="info">Twilio Verify Live</Badge>
+            )}
+            {otpMode === "dev" && otpDevCode && (
+              <Badge variant="default">Dev OTP: {otpDevCode}</Badge>
+            )}
+          </div>
+
+          <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setOtpChannel("sms")}
+              className={cn(
+                "px-2.5 py-1 rounded-md font-semibold transition cursor-pointer",
+                otpChannel === "sms"
+                  ? "bg-[#14B8A6] text-[#0F172A]"
+                  : "text-slate-400 hover:text-white"
+              )}
+            >
+              SMS
+            </button>
+            <button
+              type="button"
+              onClick={() => setOtpChannel("call")}
+              className={cn(
+                "px-2.5 py-1 rounded-md font-semibold transition cursor-pointer",
+                otpChannel === "call"
+                  ? "bg-[#14B8A6] text-[#0F172A]"
+                  : "text-slate-400 hover:text-white"
+              )}
+            >
+              Voice Call
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-slate-400">
+            {user.isNumberVerified
+              ? `Ownership confirmed for ${targetOfficeLine || "your office line"}.`
+              : "Send a 6-digit code via SMS or Voice Call (use Voice Call for landlines)."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {!otpSent ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!targetOfficeLine}
+                isLoading={isSendingOtp}
+                onClick={handleSendAdminOtp}
+              >
+                Send {otpChannel === "call" ? "Voice" : "SMS"} OTP
+              </Button>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  placeholder="Enter code"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  className="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:border-[#14B8A6] focus:outline-none"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  isLoading={isVerifyingOtp}
+                  onClick={handleVerifyAdminOtp}
+                >
+                  Verify
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  isLoading={isSendingOtp}
+                  onClick={handleSendAdminOtp}
+                >
+                  Resend
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {otpError && (
+          <p className="text-xs text-rose-400 flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {otpError}
+          </p>
+        )}
+      </div>
+
+      {/* Section B: Live Call-Forwarding Detection */}
+      <div className="p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Radio
+              className={cn(
+                "w-4 h-4",
+                fwdStatus === "listening"
+                  ? "text-[#14B8A6] animate-pulse"
+                  : fwdStatus === "verified"
+                    ? "text-emerald-400"
+                    : "text-slate-400"
+              )}
+            />
+            <span className="text-xs font-bold text-white uppercase tracking-wider">
+              2. Live Call-Forwarding Test
+            </span>
+            {fwdStatus === "listening" && (
+              <Badge variant="info">Listening • {fwdRemaining}s</Badge>
+            )}
+            {fwdStatus === "verified" && (
+              <Badge variant="success">
+                Live Verified
+                {fwdSource ? ` (${fwdSource.toUpperCase()})` : ""}
+              </Badge>
+            )}
+            {fwdStatus === "expired" && (
+              <Badge variant="warning">Timed Out</Badge>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {fwdStatus === "listening" ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  isLoading={isCheckingFwd}
+                  onClick={handleCheckForwardingNow}
+                >
+                  Check Now
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setFwdStatus("idle")}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                isLoading={isStartingFwd}
+                onClick={handleStartForwardingCheck}
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                <span>Verify My Forwarding</span>
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          {fwdStatus === "listening" ? (
+            <>
+              <strong className="text-white">Step 1:</strong> Dial the carrier
+              divert code above on your office phone.{" "}
+              <strong className="text-white">Step 2:</strong> Call your office
+              number from another phone and stay connected for ~3 seconds —
+              we&apos;ll auto-detect it arriving on{" "}
+              <span className="text-[#14B8A6] font-mono">
+                {user.virtualPhoneNumber}
+              </span>
+              .
+            </>
+          ) : fwdMessage ? (
+            fwdMessage
+          ) : (
+            "Test that your carrier divert actually routes callers through to your AI receptionist line in real time."
+          )}
+        </p>
+
+        {fwdStatus === "verified" && fwdCallerPhone && (
+          <div className="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-3 py-2">
+            Detected forwarded inbound call from{" "}
+            <strong className="text-white">{fwdCallerPhone}</strong> via{" "}
+            {(fwdSource || "live").toUpperCase()}.
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+
   return (
     <div className="space-y-6">
+      {focusTelephony && telephonyCard}
       <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-lg bg-[#14B8A6]/15 text-[#14B8A6]">
@@ -1949,53 +3086,7 @@ export const AgentSettingsView: React.FC = () => {
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-            <div>
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[#14B8A6]" /> Carrier
-                Call-Divert Codes
-              </h3>
-              <p className="text-xs text-slate-400">
-                Forward your existing phone line to{" "}
-                <strong>{user.virtualPhoneNumber}</strong>
-              </p>
-            </div>
-            <div className="w-56">
-              <Select
-                value={selectedCarrier}
-                onChange={(e) => setSelectedCarrier(e.target.value)}
-                options={CARRIER_FORWARDING_CODES.map((c) => ({
-                  value: c.id,
-                  label: `${c.name} (${c.country})`,
-                }))}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-400">
-                Forward When Busy / Unanswered
-              </span>
-              <code className="text-sm font-mono font-bold text-[#14B8A6]">
-                {carrier.forwardBusyNoAnswer.replace("{AI_NUMBER}", cleanPhone)}
-              </code>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-400">Forward All Calls (24/7)</span>
-              <code className="text-sm font-mono font-bold text-[#2DD4BF]">
-                {carrier.forwardAll.replace("{AI_NUMBER}", cleanPhone)}
-              </code>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-400">Cancel Call Forwarding</span>
-              <code className="text-sm font-mono font-bold text-rose-400">
-                {carrier.cancelForwarding}
-              </code>
-            </div>
-          </div>
-        </Card>
+        {!focusTelephony && telephonyCard}
 
         <Card>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2509,8 +3600,10 @@ export const AdminPortal: React.FC = () => {
       { id: "overview", label: "Overview", icon: LayoutDashboard },
       { id: "calls", label: "Call Logs & Audio", icon: PhoneCall },
       { id: "bookings", label: "Appointments", icon: CalendarCheck },
+      { id: "usage", label: "Customer Usage", icon: BarChart3 },
       { id: "settings", label: "Agent Brain & Rules", icon: Settings },
       { id: "telephony", label: "Phone & Call Divert", icon: PhoneForwarded },
+      { id: "api", label: "Developer API & Keys", icon: KeyRound },
     ];
 
   return (
@@ -2519,54 +3612,46 @@ export const AdminPortal: React.FC = () => {
       <div className="sticky top-0 z-20 rounded-2xl border border-slate-800/90 bg-[#0B1221]/95 backdrop-blur-md p-4 sm:p-5 shadow-xl shadow-black/30">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
-              <Building2 className="w-4 h-4 text-[#14B8A6]" />
-              <select
-                value={currentSelectValue}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val.startsWith("preset:")) {
-                    switchDemoTenant(
-                      val.replace("preset:", "") as "salon" | "clinic"
-                    );
-                  } else {
-                    selectAgent(val);
-                  }
-                }}
-                aria-label="Switch AI Agent Workspace"
-                className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
-              >
-                <optgroup
-                  label="Your Provisioned AI Agents"
-                  className="bg-slate-900 text-slate-400"
-                >
-                  {agents.map((ag) => (
-                    <option
-                      key={ag.id}
-                      value={ag.id}
-                      className="bg-slate-900 text-white"
-                    >
-                      {ag.businessName} (
-                      {ag.industry === "custom" && ag.customIndustry
+            <Select
+              size="sm"
+              aria-label="Switch AI Agent Workspace"
+              icon={<Building2 className="w-4 h-4 text-[#14B8A6]" />}
+              value={currentSelectValue}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.startsWith("preset:")) {
+                  switchDemoTenant(
+                    val.replace("preset:", "") as "salon" | "clinic"
+                  );
+                } else {
+                  selectAgent(val);
+                }
+              }}
+              groups={[
+                {
+                  label: "Your Provisioned AI Agents",
+                  options: agents.map((ag) => ({
+                    value: ag.id,
+                    label: `${ag.businessName} (${
+                      ag.industry === "custom" && ag.customIndustry
                         ? ag.customIndustry
-                        : ag.industry}
-                      )
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup
-                  label="Demo Presets"
-                  className="bg-slate-900 text-slate-400"
-                >
-                  <option value="preset:salon" className="bg-slate-900 text-white">
-                    Demo: Luxe Hair Salon
-                  </option>
-                  <option value="preset:clinic" className="bg-slate-900 text-white">
-                    Demo: Apex Dental Clinic
-                  </option>
-                </optgroup>
-              </select>
-            </div>
+                        : ag.industry
+                    })`,
+                  })),
+                },
+                {
+                  label: "Demo Presets",
+                  options: [
+                    { value: "preset:salon", label: "Demo: Luxe Hair Salon" },
+                    {
+                      value: "preset:clinic",
+                      label: "Demo: Apex Dental Clinic",
+                    },
+                  ],
+                },
+              ]}
+              className="min-w-[235px]"
+            />
 
             <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
               <span className="text-[11px] text-slate-400">Assigned Line:</span>
@@ -2755,9 +3840,18 @@ export const AdminPortal: React.FC = () => {
 
       {activeTab === "bookings" && <BookingsManager />}
 
-      {(activeTab === "settings" || activeTab === "telephony") && (
-        <AgentSettingsView />
+      {activeTab === "usage" && (
+        <CustomerUsageView onOpenCustomer={() => setActiveTab("overview")} />
       )}
+
+      {(activeTab === "settings" || activeTab === "telephony") && (
+        <AgentSettingsView
+          key={user.id}
+          focusTelephony={activeTab === "telephony"}
+        />
+      )}
+
+      {activeTab === "api" && <DeveloperApiView key={user.id} />}
     </div>
   );
 };

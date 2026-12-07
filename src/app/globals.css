@@ -570,3 +570,53 @@ html[data-theme="light"] .call-colleague-root pre .text-\[\#14B8A6\] {
 html[data-theme="light"] .call-colleague-root pre .text-\[\#93C5FD\] {
   color: #0284C7 !important;
 }
+
+/* Custom Call Colleague Select Dropdown Scrollbar & Light Theme */
+.cc-select-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.cc-select-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cc-select-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 9999px;
+}
+.cc-select-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 184, 166, 0.5);
+}
+
+html[data-theme="light"] .call-colleague-root .cc-select-trigger {
+  background-color: #FFFFFF !important;
+  color: #0B0B0C !important;
+  border-color: rgba(15, 23, 42, 0.18) !important;
+}
+html[data-theme="light"] .call-colleague-root .cc-select-trigger:hover {
+  background-color: #F8FAFC !important;
+  border-color: rgba(20, 33, 61, 0.35) !important;
+}
+
+html[data-theme="light"] .cc-select-menu {
+  background-color: #FFFFFF !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
+}
+html[data-theme="light"] .cc-select-menu .cc-select-search {
+  background-color: #F8FAFC !important;
+  color: #0F172A !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+html[data-theme="light"] .cc-select-menu .cc-select-option {
+  color: #334155 !important;
+}
+html[data-theme="light"] .cc-select-menu .cc-select-option:hover {
+  background-color: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+html[data-theme="light"] .cc-select-menu .cc-select-option-selected {
+  background-color: rgba(20, 33, 61, 0.08) !important;
+  color: #14213D !important;
+}
+html[data-theme="light"] .cc-select-menu .cc-select-option-selected svg {
+  color: #14213D !important;
+}

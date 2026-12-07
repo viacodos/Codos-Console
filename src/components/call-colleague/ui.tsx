@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
-import { X, Loader2 } from "lucide-react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { X, Loader2, ChevronDown, Check, Search } from "lucide-react";
 
 export function cn(
   ...inputs: (string | undefined | null | false)[]
@@ -197,41 +204,357 @@ export const Input: React.FC<InputProps> = ({
   );
 };
 
-interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+export interface SelectOption {
+  value: string;
+  label: string;
+}
+
+export interface SelectGroup {
+  label: string;
+  options: SelectOption[];
+}
+
+interface SelectProps {
+  id?: string;
   label?: string;
-  options: { value: string; label: string }[];
+  options?: SelectOption[];
+  groups?: SelectGroup[];
+  value?: string;
+  defaultValue?: string;
+  onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  placeholder?: string;
+  size?: "sm" | "md";
+  icon?: React.ReactNode;
+  searchable?: boolean;
+  disabled?: boolean;
+  required?: boolean;
+  className?: string;
+  menuClassName?: string;
+  "aria-label"?: string;
 }
 
 export const Select: React.FC<SelectProps> = ({
+  id,
   label,
   options,
+  groups,
+  value,
+  defaultValue,
+  onChange,
+  placeholder = "Select an option...",
+  size = "md",
+  icon,
+  searchable,
+  disabled = false,
   className,
-  ...props
+  menuClassName,
+  "aria-label": ariaLabel,
 }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [menuPos, setMenuPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    width: number;
+  } | null>(null);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const normalizedGroups = useMemo<SelectGroup[]>(() => {
+    if (groups && groups.length > 0) {
+      return groups.filter((g) => g.options.length > 0);
+    }
+    return [{ label: "", options: options || [] }];
+  }, [groups, options]);
+
+  const flatOptions = useMemo(
+    () => normalizedGroups.flatMap((g) => g.options),
+    [normalizedGroups]
+  );
+
+  const isSearchEnabled = searchable ?? flatOptions.length >= 10;
+
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return normalizedGroups;
+    return normalizedGroups
+      .map((g) => ({
+        ...g,
+        options: g.options.filter(
+          (o) =>
+            o.label.toLowerCase().includes(q) ||
+            o.value.toLowerCase().includes(q)
+        ),
+      }))
+      .filter((g) => g.options.length > 0);
+  }, [normalizedGroups, searchQuery]);
+
+  const filteredFlat = useMemo(
+    () => filteredGroups.flatMap((g) => g.options),
+    [filteredGroups]
+  );
+
+  const activeValue = value !== undefined ? value : defaultValue;
+  const selectedOption = flatOptions.find((o) => o.value === activeValue);
+
+  const emitSelection = useCallback(
+    (opt: SelectOption) => {
+      if (onChange) {
+        const syntheticEvent = {
+          target: { value: opt.value },
+          currentTarget: { value: opt.value },
+        } as unknown as React.ChangeEvent<HTMLSelectElement>;
+        onChange(syntheticEvent);
+      }
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    },
+    [onChange]
+  );
+
+  const openMenu = useCallback(() => {
+    if (disabled || !triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const minMenuWidth = Math.max(rect.width, size === "sm" ? 190 : 220);
+    const clampedLeft = Math.max(
+      12,
+      Math.min(rect.left, window.innerWidth - minMenuWidth - 12)
+    );
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 250 && rect.top > 250;
+
+    setMenuPos({
+      left: clampedLeft,
+      width: minMenuWidth,
+      top: openUpward ? undefined : rect.bottom + 6,
+      bottom: openUpward ? window.innerHeight - rect.top + 6 : undefined,
+    });
+    setSearchQuery("");
+    const currentIdx = flatOptions.findIndex((o) => o.value === activeValue);
+    setHighlightedIndex(currentIdx >= 0 ? currentIdx : 0);
+    setIsOpen(true);
+
+    if (isSearchEnabled) {
+      window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+    }
+  }, [disabled, size, flatOptions, activeValue, isSearchEnabled]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        containerRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setIsOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    const handleViewportChange = (e: Event) => {
+      if (e.type === "scroll" && menuRef.current?.contains(e.target as Node)) {
+        return;
+      }
+      setIsOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleViewportChange);
+    window.addEventListener("scroll", handleViewportChange, true);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleViewportChange);
+      window.removeEventListener("scroll", handleViewportChange, true);
+    };
+  }, [isOpen]);
+
+  const handleTriggerKeyDown = (e: React.KeyboardEvent) => {
+    if (disabled) return;
+    if (!isOpen) {
+      if (e.key === "Enter" || e.key === " " || e.key === "ArrowDown") {
+        e.preventDefault();
+        openMenu();
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredFlat.length > 0 ? (prev + 1) % filteredFlat.length : 0
+      );
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredFlat.length > 0
+          ? (prev - 1 + filteredFlat.length) % filteredFlat.length
+          : 0
+      );
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const targetOpt = filteredFlat[highlightedIndex];
+      if (targetOpt) emitSelection(targetOpt);
+    }
+  };
+
+  let optionRenderCursor = -1;
+
   return (
-    <div className="space-y-1.5">
+    <div ref={containerRef} className="space-y-1.5 relative">
       {label && (
-        <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+        <label
+          htmlFor={id}
+          className="block text-xs font-semibold uppercase tracking-wider text-slate-300"
+        >
           {label}
         </label>
       )}
-      <select
+
+      <button
+        ref={triggerRef}
+        id={id}
+        type="button"
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={ariaLabel || label}
+        onClick={() => (isOpen ? setIsOpen(false) : openMenu())}
+        onKeyDown={handleTriggerKeyDown}
         className={cn(
-          "w-full rounded-xl bg-slate-950/90 border border-slate-800 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#14B8A6] transition cursor-pointer",
+          "cc-select-trigger w-full inline-flex items-center justify-between gap-2 rounded-xl bg-slate-950/90 hover:bg-slate-900 border border-slate-800/90 hover:border-slate-700 text-left text-white transition-all duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none",
+          size === "sm"
+            ? "px-3 py-1.5 text-xs font-semibold"
+            : "px-3.5 py-2.5 text-sm",
+          isOpen &&
+            "border-[#14B8A6] ring-2 ring-[#14B8A6]/20 shadow-lg shadow-[#14B8A6]/10",
           className
         )}
-        {...props}
       >
-        {options.map((opt) => (
-          <option
-            key={opt.value}
-            value={opt.value}
-            className="bg-slate-900 text-white"
+        <span className="flex items-center gap-2 min-w-0 flex-1">
+          {icon && <span className="shrink-0 flex items-center">{icon}</span>}
+          <span
+            className={cn(
+              "truncate",
+              !selectedOption && "text-slate-400 font-normal"
+            )}
           >
-            {opt.label}
-          </option>
-        ))}
-      </select>
+            {selectedOption ? selectedOption.label : placeholder}
+          </span>
+        </span>
+        <ChevronDown
+          className={cn(
+            "w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200",
+            isOpen && "rotate-180 text-[#14B8A6]"
+          )}
+        />
+      </button>
+
+      {isOpen &&
+        menuPos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              left: menuPos.left,
+              top: menuPos.top,
+              bottom: menuPos.bottom,
+              width: menuPos.width,
+              maxWidth: "calc(100vw - 24px)",
+            }}
+            className={cn(
+              "cc-select-menu fixed z-[90] rounded-xl border border-slate-700/80 bg-[#0B1221]/95 backdrop-blur-xl shadow-2xl shadow-black/60 p-1.5 animate-in fade-in zoom-in-95 duration-100",
+              menuClassName
+            )}
+          >
+            {isSearchEnabled && (
+              <div className="p-1 mb-1">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setHighlightedIndex(0);
+                    }}
+                    onKeyDown={handleTriggerKeyDown}
+                    placeholder="Search..."
+                    className="cc-select-search w-full rounded-lg bg-slate-950/90 border border-slate-800 pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#14B8A6]"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-64 overflow-y-auto cc-select-scroll space-y-0.5">
+              {filteredFlat.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4">
+                  No matching options
+                </p>
+              ) : (
+                filteredGroups.map((group) => (
+                  <div key={group.label || "__default"}>
+                    {group.label && (
+                      <div className="px-2.5 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        {group.label}
+                      </div>
+                    )}
+                    {group.options.map((opt) => {
+                      optionRenderCursor += 1;
+                      const currentIndex = optionRenderCursor;
+                      const isSelected = opt.value === activeValue;
+                      const isHighlighted = currentIndex === highlightedIndex;
+                      return (
+                        <button
+                          key={`${group.label}_${opt.value}`}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onMouseEnter={() => setHighlightedIndex(currentIndex)}
+                          onClick={() => emitSelection(opt)}
+                          className={cn(
+                            "cc-select-option w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs text-left transition-colors cursor-pointer",
+                            isSelected
+                              ? "cc-select-option-selected bg-[#14B8A6]/15 text-[#2DD4BF] font-semibold"
+                              : isHighlighted
+                                ? "bg-slate-800/80 text-white"
+                                : "text-slate-300 hover:bg-slate-800/60 hover:text-white"
+                          )}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          {isSelected && (
+                            <Check className="w-3.5 h-3.5 text-[#14B8A6] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

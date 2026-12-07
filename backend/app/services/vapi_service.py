@@ -635,6 +635,62 @@ async def fetch_vapi_calls(assistant_id: str, limit: int = 20) -> list[dict[str,
     return []
 
 
+async def dispatch_vapi_outbound_call(
+    assistant_id: str,
+    phone_number_id: Optional[str],
+    customer_number: str,
+    customer_name: Optional[str] = None,
+    first_message_override: Optional[str] = None,
+) -> dict[str, Any]:
+    """Triggers an outbound AI voice call through Vapi for a deployed assistant."""
+    if (
+        not settings.VAPI_PRIVATE_API_KEY
+        or not assistant_id
+        or assistant_id.startswith(("ag_demo_", "usr_"))
+        or not phone_number_id
+    ):
+        return {
+            "dispatched": False,
+            "mode": "dry_run",
+            "customerNumber": customer_number,
+            "reason": "Live outbound calling requires a deployed Vapi assistant with a bound phone number.",
+        }
+
+    body: dict[str, Any] = {
+        "assistantId": assistant_id,
+        "phoneNumberId": phone_number_id,
+        "customer": {"number": customer_number},
+    }
+    if customer_name and customer_name.strip():
+        body["customer"]["name"] = customer_name.strip()[:120]
+    if first_message_override and first_message_override.strip():
+        body["assistantOverrides"] = {
+            "firstMessage": first_message_override.strip()[:400]
+        }
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        res = await client.post(
+            f"{VAPI_BASE_URL}/call/phone",
+            headers={
+                "Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json=body,
+        )
+    if res.status_code >= 400:
+        raise RuntimeError(
+            f"Vapi outbound call failed ({res.status_code}): {res.text[:300]}"
+        )
+    data = res.json()
+    return {
+        "dispatched": True,
+        "mode": "vapi_live",
+        "callId": data.get("id"),
+        "status": data.get("status", "queued"),
+        "customerNumber": customer_number,
+    }
+
+
 async def seed_call_colleague_defaults(db: AsyncSession) -> None:
     """Seeds default Luxe Hair & Color Lounge workspace rows if cc_operating_hours is empty."""
     existing_hours = await db.execute(select(CcOperatingHour).limit(1))

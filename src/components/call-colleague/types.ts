@@ -179,7 +179,10 @@ export interface AdminUser {
   virtualPhoneNumber: string;
   forwardingNumber?: string;
   telephonySetupType?: TelephonySetupType;
+  selectedCarrierId?: string;
+  isNumberVerified?: boolean;
   phoneCountry?: PhoneCountry;
+  rechargeMinutesBalance?: number;
   agentActive: boolean;
   planTier: PlanTier;
   timezone: string;
@@ -190,6 +193,75 @@ export interface AdminUser {
   departments: DepartmentRoute[];
   knowledgeFaqs: KnowledgeFAQ[];
   operatingHours: OperatingHour[];
+}
+
+export interface MinuteRechargeEntry {
+  id: string;
+  tenantId: string;
+  packId: string;
+  packName: string;
+  minutes: number;
+  priceUsd: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CustomerUsageSummary {
+  tenantId: string;
+  businessName: string;
+  industry: IndustryType;
+  customIndustry?: string;
+  email: string;
+  virtualPhoneNumber: string;
+  agentActive: boolean;
+  planTier: PlanTier;
+  planLabel: string;
+  monthlyPrice: number;
+  annualMonthlyPrice: number;
+  month: string;
+  totalCalls: number;
+  bookedCalls: number;
+  transferredCalls: number;
+  missedCalls: number;
+  conversionRate: number;
+  totalTalkSeconds: number;
+  exactTalkMinutes: number;
+  billedMinutes: number;
+  planLimitMinutes: number;
+  rechargeMinutesBalance: number;
+  effectiveLimitMinutes: number;
+  remainingMinutes: number;
+  overageMinutes: number;
+  overageRate: number;
+  overageCostUsd: number;
+  usagePct: number;
+  alertLevel: "ok" | "warning" | "exceeded";
+  capturedBookingValueUsd: number;
+  estimatedRevenueUsd: number;
+  estimatedWholesaleCostUsd: number;
+  estimatedMarginUsd: number;
+}
+
+export interface PlatformUsageTotals {
+  totalCustomers: number;
+  activeCustomers: number;
+  totalCalls: number;
+  totalBookedCalls: number;
+  totalBilledMinutes: number;
+  totalOverageMinutes: number;
+  totalOverageCostUsd: number;
+  totalPlanMrrUsd: number;
+  totalEstimatedRevenueUsd: number;
+  totalEstimatedWholesaleCostUsd: number;
+  totalEstimatedMarginUsd: number;
+  customersAtOrOverWarning: number;
+}
+
+export interface PlatformUsageSummary {
+  month: string;
+  availableMonths: string[];
+  totals: PlatformUsageTotals;
+  customers: CustomerUsageSummary[];
 }
 
 export type CallColleagueView =

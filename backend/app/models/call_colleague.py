@@ -48,6 +48,8 @@ class CcTenant(Base):
     sip_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     google_calendar_connected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     calendar_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default="")
+    recharge_minutes_balance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    billing_cycle_anchor: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     operating_hours: Mapped[list["CcOperatingHour"]] = relationship(
@@ -69,6 +71,9 @@ class CcTenant(Base):
         back_populates="tenant", cascade="all, delete-orphan"
     )
     voice_api_keys: Mapped[list["CcVoiceApiKey"]] = relationship(
+        back_populates="tenant", cascade="all, delete-orphan"
+    )
+    minute_recharges: Mapped[list["CcMinuteRecharge"]] = relationship(
         back_populates="tenant", cascade="all, delete-orphan"
     )
 
@@ -155,6 +160,9 @@ class CcCallLog(Base):
     caller_phone: Mapped[str] = mapped_column(String(40), nullable=False, default="Unknown")
     timestamp_label: Mapped[str] = mapped_column(String(80), nullable=False, default="Just now")
     duration: Mapped[str] = mapped_column(String(32), nullable=False, default="1m 00s")
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    billed_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    estimated_cost_usd: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="completed")
     sentiment: Mapped[str] = mapped_column(String(32), nullable=False, default="positive")
     service_requested: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -227,3 +235,22 @@ class CcVoiceApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     tenant: Mapped["CcTenant"] = relationship(back_populates="voice_api_keys")
+
+
+class CcMinuteRecharge(Base):
+    """Prepaid voice minute top-up packs purchased per tenant (90-day rollover)."""
+
+    __tablename__ = "cc_minute_recharges"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=generate_uuid)
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("cc_tenants.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    pack_id: Mapped[str] = mapped_column(String(40), nullable=False)
+    pack_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_usd: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+    tenant: Mapped["CcTenant"] = relationship(back_populates="minute_recharges")

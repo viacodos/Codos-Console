@@ -460,26 +460,201 @@ export const api = {
   },
 
   triggerOtpVerification: async (
-    phoneNumber: string
-  ): Promise<{ sent: boolean; demoCode?: string }> => {
+    phoneNumber: string,
+    channel: "sms" | "call" = "sms",
+    timezone?: string
+  ): Promise<{
+    sent: boolean;
+    mode: "twilio" | "dev";
+    channel?: string;
+    to?: string;
+    demoCode?: string;
+  }> => {
     const response = await fetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "send", phoneNumber }),
+      body: JSON.stringify({
+        action: "send",
+        phoneNumber,
+        channel,
+        timezone,
+      }),
     });
-    return (await response.json()) as { sent: boolean; demoCode?: string };
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Failed to send verification code.");
+    }
+    return (await response.json()) as {
+      sent: boolean;
+      mode: "twilio" | "dev";
+      channel?: string;
+      to?: string;
+      demoCode?: string;
+    };
   },
 
   verifyOtpCode: async (
     phoneNumber: string,
-    code: string
-  ): Promise<{ verified: boolean }> => {
+    code: string,
+    agentId?: string,
+    timezone?: string
+  ): Promise<{
+    verified: boolean;
+    mode: "twilio" | "dev";
+    phoneNumber?: string;
+  }> => {
     const response = await fetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "verify", phoneNumber, code }),
+      body: JSON.stringify({
+        action: "verify",
+        phoneNumber,
+        code,
+        agentId,
+        timezone,
+      }),
     });
-    return (await response.json()) as { verified: boolean };
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Verification request failed.");
+    }
+    return (await response.json()) as {
+      verified: boolean;
+      mode: "twilio" | "dev";
+      phoneNumber?: string;
+    };
+  },
+
+  updateAgentSettings: async (
+    agentId: string,
+    updates: Record<string, unknown>
+  ): Promise<{ tenant?: unknown; vapiSynced?: boolean }> => {
+    const response = await fetch(
+      `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      }
+    );
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Failed to update agent settings.");
+    }
+    return response.json();
+  },
+
+  startForwardingVerification: async (
+    agentId: string,
+    forwardingNumber?: string,
+    selectedCarrierId?: string
+  ): Promise<{
+    started: boolean;
+    agentId: string;
+    virtualPhoneNumber: string;
+    forwardingNumber: string;
+    expiresInSeconds: number;
+    startedAt: string;
+  }> => {
+    const response = await fetch(
+      `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/forwarding/verify/start`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ forwardingNumber, selectedCarrierId }),
+      }
+    );
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Could not start forwarding verification.");
+    }
+    return response.json();
+  },
+
+  checkForwardingVerificationStatus: async (
+    agentId: string
+  ): Promise<{
+    verified: boolean;
+    status: "idle" | "listening" | "verified" | "expired";
+    remainingSeconds: number;
+    source?: "twilio" | "vapi";
+    callerPhone?: string;
+    callStatus?: string;
+    detectedAt?: string;
+    message?: string;
+  }> => {
+    const response = await fetch(
+      `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/forwarding/verify/status`
+    );
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Failed to check forwarding status.");
+    }
+    return response.json();
+  },
+
+  getPlatformUsageSummary: async (
+    month?: string
+  ): Promise<import("./types").PlatformUsageSummary> => {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    const response = await fetch(`${API_BASE_URL}/usage/summary${qs}`);
+    if (!response.ok) {
+      throw new Error("Failed to load platform customer usage summary.");
+    }
+    return response.json();
+  },
+
+  getAgentUsage: async (
+    agentId: string,
+    month?: string
+  ): Promise<{
+    usage: import("./types").CustomerUsageSummary;
+    availableMonths: string[];
+    recharges: import("./types").MinuteRechargeEntry[];
+  }> => {
+    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
+    const response = await fetch(
+      `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/usage${qs}`
+    );
+    if (!response.ok) {
+      throw new Error("Failed to load workspace voice usage.");
+    }
+    return response.json();
+  },
+
+  rechargeAgentMinutes: async (
+    agentId: string,
+    packId: string
+  ): Promise<{
+    recharged: boolean;
+    rechargeMinutesBalance: number;
+    recharge: import("./types").MinuteRechargeEntry;
+  }> => {
+    const response = await fetch(
+      `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/usage/recharge`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packId }),
+      }
+    );
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Failed to apply minute top-up.");
+    }
+    return response.json();
   },
 };
 
