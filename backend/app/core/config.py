@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     DB_CREDENTIAL_ENCRYPTION_KEY: str
     MARKETPLACE_ADMIN_TOKEN: Optional[str] = None
+    AUTH_JWT_SECRET: Optional[str] = None
+    ADMIN_EMAIL: Optional[str] = None
+    ADMIN_PASSWORD: Optional[str] = None
     MARKETPLACE_GATEWAY_BASE_URL: str = "http://localhost:8000/api/v1/gateway"
 
     # Model Serving Mode:

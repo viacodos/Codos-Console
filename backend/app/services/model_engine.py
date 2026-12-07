@@ -135,13 +135,16 @@ class SkyBeakModelEngine:
                 bnb_4bit_use_double_quant=True,
                 bnb_4bit_compute_dtype=torch.float16,  # Tesla T4 guard from SME README
             )
-            self._tokenizer = AutoTokenizer.from_pretrained(base_repo, token=settings.HF_TOKEN)
+            self._tokenizer = AutoTokenizer.from_pretrained(
+                base_repo, token=settings.HF_TOKEN, local_files_only=not bool(settings.HF_TOKEN)
+            )
             base_model = AutoModelForCausalLM.from_pretrained(
                 base_repo,
                 quantization_config=bnb_config,
                 device_map="auto",
                 torch_dtype=torch.float16,
                 token=settings.HF_TOKEN,
+                local_files_only=not bool(settings.HF_TOKEN),
             )
             self._model = base_model
 
@@ -180,27 +183,41 @@ class SkyBeakModelEngine:
         )
 
         # Mode 1: Remote GPU Worker (e.g., Colab T4 or Azure ML endpoint)
-        if settings.INFERENCE_MODE == "remote_worker" and settings.MODEL_WORKER_URL:
-            async with httpx.AsyncClient(timeout=60.0) as client:
-                resp = await client.post(
-                    f"{settings.MODEL_WORKER_URL.rstrip('/')}/infer",
-                    json={
-                        "base_hf_repo": base_model.base_hf_repo,
-                        "adapter_name": base_model.adapter_name,
-                        "prompt": formatted_prompt,
-                        "temperature": temperature,
-                        "max_new_tokens": max_new_tokens,
-                    },
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                latency_ms = int((time.perf_counter() - start) * 1000)
-                return {
-                    "reply": data["text"],
-                    "latency_ms": latency_ms,
-                    "prompt_tokens": data.get("prompt_tokens", len(formatted_prompt) // 4),
-                    "completion_tokens": data.get("completion_tokens", len(data["text"]) // 4),
-                }
+        if settings.INFERENCE_MODE == "remote_worker":
+            if not settings.MODEL_WORKER_URL:
+                raise RuntimeError("MODEL_WORKER_URL is not configured")
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5.0, read=25.0,
+                                                                     write=5.0, pool=5.0)) as client:
+                    resp = await asyncio.wait_for(
+                        client.post(
+                            f"{settings.MODEL_WORKER_URL.rstrip('/')}/infer",
+                            json={
+                                "base_hf_repo": base_model.base_hf_repo,
+                                "adapter_name": base_model.adapter_name,
+                                "prompt": formatted_prompt,
+                                "temperature": temperature,
+                                "max_new_tokens": max_new_tokens,
+                            },
+                        ), timeout=25.0,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    if not isinstance(data.get("text"), str):
+                        raise ValueError("Worker returned no text")
+                    latency_ms = int((time.perf_counter() - start) * 1000)
+                    return {
+                        "reply": data["text"],
+                        "latency_ms": latency_ms,
+                        "prompt_tokens": data.get("prompt_tokens", len(formatted_prompt) // 4),
+                        "completion_tokens": data.get("completion_tokens", len(data["text"]) // 4),
+                    }
+            except asyncio.TimeoutError as exc:
+                raise RuntimeError("Model worker timed out") from exc
+            except httpx.HTTPStatusError as exc:
+                raise RuntimeError(f"Model worker returned HTTP {exc.response.status_code}") from exc
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                raise RuntimeError("Model worker is unavailable or timed out") from exc
 
         # Mode 2: Local CUDA GPU with PEFT LoRA Adapter Hot-Swapping
         if settings.INFERENCE_MODE == "local_gpu":
@@ -226,7 +243,11 @@ class SkyBeakModelEngine:
                     reply_text = self._tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
                     return reply_text, prompt_len, len(generated_ids)
 
-                reply_text, prompt_tokens, completion_tokens = await asyncio.to_thread(_run_sync)
+                try:
+                    reply_text, prompt_tokens, completion_tokens = await asyncio.wait_for(
+                        asyncio.to_thread(_run_sync), timeout=25.0)
+                except asyncio.TimeoutError as exc:
+                    raise RuntimeError("Local model inference timed out") from exc
                 latency_ms = int((time.perf_counter() - start) * 1000)
                 return {
                     "reply": reply_text,
@@ -238,13 +259,7 @@ class SkyBeakModelEngine:
         # Mode 3: mock_dev (CPU development mode — echoes grounded RAG retrieval cleanly)
         await asyncio.sleep(0.15)
         if context_passages:
-            snippet = context_passages[0][:320].replace("\n", " ")
-            reply = (
-                f"[{base_model.name} • RAG Grounded]\n\n"
-                f"Based on your connected knowledge base ({len(context_passages)} relevant passage(s) retrieved):\n"
-                f"> \"{snippet}...\"\n\n"
-                f"**Answer to '{user_query}':** The retrieved records indicate the above details apply directly to your request."
-            )
+            reply = "\n\n".join(context_passages[:4])
         else:
             reply = (
                 f"[{base_model.name} • Direct Mode]\n\n"

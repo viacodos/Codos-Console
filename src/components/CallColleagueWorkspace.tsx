@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
 import {
   PhoneCall,
   LayoutDashboard,
@@ -52,6 +53,7 @@ function CallColleagueInnerWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <ServiceSessionAction serviceName="Call Colleague" serviceType="call_colleague" />
           <button
             type="button"
             onClick={() => navigateTo("onboarding")}

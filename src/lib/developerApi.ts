@@ -11,7 +11,7 @@ import type {
 import type { CommercialSignoffInput, CommercialPricingTier } from "./commercialPricing";
 
 const baseURL = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1/developer";
-export const apiV1BaseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+export const apiV1BaseUrl = process.env.NEXT_PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000/api/v1";
 const gatewayBaseUrl =
   process.env.NEXT_PUBLIC_MARKETPLACE_GATEWAY_BASE_URL ?? "http://localhost:8000/api/v1/gateway";
 const MARKETPLACE_ADMIN_TOKEN_KEY = "marketplace-admin-token";

@@ -3,6 +3,10 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { ViaCodosLogo } from "./ViaCodosLogo";
+import { useAuth } from "@/context/AuthContext";
+import { useServiceError } from "@/lib/serviceErrorState";
+import { SignOutButton } from "./SignOutButton";
+import { ServiceSessionAction } from "./auth/ServiceSessionAction";
 import {
   LayoutDashboard,
   Sun,
@@ -24,6 +28,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const { user, authRecoveryRequired } = useAuth();
+  const skybeakError = useServiceError("skybeak");
+  const callColleagueError = useServiceError("call_colleague");
+  const showSessionAction = !user || authRecoveryRequired || skybeakError || callColleagueError;
 
   useEffect(() => {
     const saved = localStorage.getItem("codos-theme") as "dark" | "light" | null;
@@ -49,14 +57,12 @@ export const Navbar: React.FC<NavbarProps> = ({
   const navItems = [
     { label: "Services", href: "#services" },
     { label: "Call Colleague", href: "#voice-service" },
-    { label: "Thumbs Up API", href: "#api-service" },
     { label: "Sky Beak LLM", href: "#llm-service" },
     { label: "Console", href: "/console" },
     { label: "Model Hub", href: "/models" },
     { label: "API Marketplace", href: "/apis" },
     { label: "Pricing", href: "#pricing" },
-    { label: "Developer Portal", href: "/developer" },
-    { label: "Admin Portal", href: "/admin" },
+    ...(user?.role === "admin" ? [{ label: "Admin Portal", href: "/admin" }] : []),
   ];
 
   const handleNavClick = (
@@ -74,7 +80,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
     const isServiceCard =
       targetId === "voice-service" ||
-      targetId === "api-service" ||
       targetId === "llm-service";
 
     // Notify ServicesSection which card (if any) was explicitly selected
@@ -84,8 +89,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       })
     );
 
-    // On desktop (>= 1024px), all 3 service cards sit side-by-side inside #services.
-    // Scrolling to #services aligns the section title and all 3 cards cleanly below the navbar.
+    // On desktop (>= 1024px), both service cards sit side-by-side inside #services.
+    // Scrolling to #services aligns the section title and both cards below the navbar.
     if (isServiceCard && window.innerWidth >= 1024) {
       const servicesSection = document.getElementById("services");
       if (servicesSection) {
@@ -133,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Center: Frosted Capsule Pill Navigation */}
         <nav
-          className={`hidden md:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
+          className={`hidden xl:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
             isLight
               ? "bg-[#F1F5F9]/85 border-[#0B0B0C]/15 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
               : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.16] shadow-[0_8px_32px_rgba(0,0,0,0.35)]"
@@ -174,6 +179,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Light/Dark Theme Toggle Circle + Menu Circle */}
         <div className="flex items-center gap-2.5">
+          {showSessionAction && <ServiceSessionAction serviceName="Codos" forceShow={skybeakError || callColleagueError} />}
+          {user && !showSessionAction && <span className="hidden sm:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
+          <SignOutButton className={isLight ? "border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
           {/* Theme Toggle Button (Sun / Moon) */}
           <button
             onClick={toggleTheme}
@@ -238,7 +246,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   isLight ? "bg-[#14213D]" : "bg-[#14B8A6]"
                 }`}
               />
-              All 3 Services Online
+              Both Services Online
             </span>
           </div>
 

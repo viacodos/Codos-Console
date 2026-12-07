@@ -64,7 +64,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
   const bottomFeatures = [
     {
       icon: Home,
-      line1: "Three core AI services",
+      line1: "Two core AI services",
       line2: "on one unified console",
     },
     {
@@ -248,7 +248,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
                   isLightTheme ? "text-[#14213D]" : "text-[#14B8A6]"
                 }`}
               />
-              <span>Via Codos Cloud, three unified services</span>
+              <span>Via Codos Cloud, two unified services</span>
             </div>
 
             {/* Inner Sub-Card 1: Call Colleague */}
@@ -292,7 +292,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
               </div>
             </div>
 
-            {/* Inner Sub-Card 2: Thumbs Up API & Sky Beak LLM */}
+            {/* Inner Sub-Card 2: Sky Beak LLM */}
             <div
               onClick={onOpenDashboard}
               style={{ transform: "translateZ(26px)" }}
@@ -304,19 +304,19 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
             >
               <div className="flex items-center justify-between text-[11px] mb-1.5">
                 <span className="font-semibold text-[#F1F5F9] group-hover:text-[#14B8A6] transition-colors">
-                  Thumbs Up API &amp; Sky Beak
+                  Sky Beak LLM
                 </span>
                 <span className="text-[#F1F5F9]/75 font-medium">4.97 rating</span>
               </div>
 
               <div className="flex items-center justify-between text-[10px] text-[#F1F5F9]/60 mb-1">
-                <span>API Gateway</span>
-                <span>Sky Beak LLM</span>
+                <span>Available models</span>
+                <span>Uptime SLA</span>
               </div>
 
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
                 <span className="text-[17px] font-semibold text-[#F1F5F9] tracking-tight text-left whitespace-nowrap">
-                  50k/s
+                  40+
                 </span>
                 <span
                   className={`w-[82px] text-center py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
@@ -325,10 +325,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
                       : "bg-[#14B8A6]/20 border border-[#14B8A6]/40 text-[#14B8A6]"
                   }`}
                 >
-                  1 account
+                  AI models
                 </span>
                 <span className="text-[17px] font-semibold text-[#F1F5F9] tracking-tight text-right whitespace-nowrap">
-                  40+ LLM
+                  99.9%
                 </span>
               </div>
             </div>
@@ -346,7 +346,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
                     : "bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] shadow-[#14B8A6]/40"
                 }`}
               >
-                Save 20% unified bundle
+                Explore the console
               </button>
             </div>
           </div>
@@ -383,7 +383,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
           {/* Subcopy Row + Right-Aligned CTA Buttons */}
           <div className="mt-3 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <p className="text-xs sm:text-sm text-[#F1F5F9]/85 max-w-lg leading-relaxed font-normal">
-              Call Colleague, Thumbs Up API, and Sky Beak LLM unified in one enterprise
+              Call Colleague and Sky Beak LLM unified in one enterprise
               console. No fragmented logins, no separate bills, just the master key under your account.
             </p>
 

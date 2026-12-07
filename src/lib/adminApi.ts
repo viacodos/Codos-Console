@@ -164,7 +164,6 @@ export function createSeededAdminState(): AdminState {
       apiSubmission("sub-api-published", "Published", "Acme Weather API v1", "2025-03-05T12:30:00.000Z"),
     ],
     liveProducts: [
-      makeLiveProduct("official-api-thumbs", "thumbs-up-api", "Thumbs Up API", "api", "via_codos", "Via Codos", "Published", true),
       makeLiveProduct("official-api-colleague", "call-colleague", "Call Colleague API", "api", "via_codos", "Via Codos", "Published", true),
       makeLiveProduct("official-api-skybeak", "skybeak-rag", "SkyBeak RAG & Inference API", "api", "via_codos", "Via Codos", "Published", true),
       makeLiveProduct("official-model-llama", "meta-llama-3-8b", "Meta-Llama-3-8B-Instruct", "model", "via_codos", "Via Codos", "Published", true),

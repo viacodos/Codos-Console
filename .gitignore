@@ -136,6 +136,8 @@ next-env.d.ts
 *.sql.gz
 *.dump
 *.bak
+backend/storage/uploads/
+test_docs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

@@ -90,7 +90,7 @@ export function readMarketplaceStore(): MarketplaceStoreState {
   const products = Array.isArray(parsed.products) ? parsed.products : [];
   return {
     developers: Array.isArray(parsed.developers) ? parsed.developers : [],
-    products: products.map((product) => {
+    products: products.filter((product) => product.slug !== "thumbs-up-api").map((product) => {
       const hasIntegrationMetadata =
         product.gatewayUrl && product.publicPageUrl && isIntegrationSnippets(product.integrationSnippets);
       const hasCommercialMetadata =

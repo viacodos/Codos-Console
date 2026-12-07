@@ -15,9 +15,9 @@ import {
 
 export default function Home() {
   const [view, setView] = useState<"landing" | "dashboard">("landing");
-  const [initialTab, setInitialTab] = useState<"overview" | "voice" | "api" | "llm">("overview");
+  const [initialTab, setInitialTab] = useState<"overview" | "voice" | "llm">("overview");
 
-  const handleOpenDashboard = (tab: "overview" | "voice" | "api" | "llm" = "overview") => {
+  const handleOpenDashboard = (tab: "overview" | "voice" | "llm" = "overview") => {
     setInitialTab(tab);
     setView("dashboard");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -50,7 +50,7 @@ export default function Home() {
         {/* Hero Section with Glassmorphic Floating Stack */}
         <HeroSection onOpenDashboard={() => handleOpenDashboard("overview")} />
 
-        {/* Three Core Services Showcase (AI Call Colleague, Thumbs Up API, LLM Studio) */}
+        {/* Core Services Showcase (AI Call Colleague and LLM Studio) */}
         <ServicesSection onSelectService={(serviceId) => handleOpenDashboard(serviceId)} />
 
         {/* Unified Architecture & Developer SDKs */}

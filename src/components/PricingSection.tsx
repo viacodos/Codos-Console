@@ -19,7 +19,6 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
       highlight: false,
       features: [
         "100 AI Voice Colleague minutes / mo",
-        "100,000 Thumbs Up API requests",
         "500,000 Sky Beak LLM tokens / mo",
         "Community support & docs",
         "Single API master key",
@@ -35,7 +34,6 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
       highlight: true,
       features: [
         "2,500 AI Voice Colleague minutes / mo",
-        "5,000,000 Thumbs Up API requests",
         "25,000,000 Sky Beak LLM tokens / mo",
         "Sub-80ms low-latency telephony priority",
         "Multi-model auto-failover engine",
@@ -52,7 +50,6 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
       highlight: false,
       features: [
         "Unlimited custom voice concurrency",
-        "Dedicated Thumbs Up API edge clusters",
         "Fine-tuned LLM self-hosting & zero retention",
         "Custom telephony SIP trunk carrier peering",
         "SOC-2 Type II, HIPAA & GDPR compliance",
@@ -74,10 +71,10 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
         className="text-center space-y-2 max-w-3xl mx-auto flex-shrink-0"
       >
         <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#F1F5F9]">
-          One Plan. <span className="text-[#14B8A6]">Three Unified Services.</span>
+          One Plan. <span className="text-[#14B8A6]">Two Unified Services.</span>
         </h2>
         <p className="text-xs sm:text-sm text-[#F1F5F9]/70">
-          No separate subscriptions for voice agents, API gateways, and LLMs. Codos Console bundles all 3 services into a single cost-effective tier.
+          No separate subscriptions for voice agents and LLMs. Codos Console bundles both services into a single cost-effective tier.
         </p>
 
         {/* Annual billing toggle */}

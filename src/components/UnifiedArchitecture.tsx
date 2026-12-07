@@ -230,12 +230,12 @@ call = codos.voice.dispatch_colleague(
     context=analysis.output
 )
 
-print(f"Colleague connected: {call.session_id} on Thumbs Up Gateway")`,
+print(f"Colleague connected: {call.session_id}")`,
     curl: `curl -X POST https://api.viacodos.com/v1/orchestrate/unified \\
   -H "Authorization: Bearer $CODOS_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "services": ["llm", "voice", "thumbs_up_api"],
+    "services": ["llm", "voice"],
     "voice": { "recipient": "+15550198273", "voice_persona": "eleanor" },
     "llm": { "strategy": "auto_failover", "prompt": "Explain billing resolution" }
   }'`,
@@ -291,7 +291,7 @@ func main() {
         </h2>
         <p className="text-xs sm:text-sm text-[#F1F5F9]/70 max-w-2xl mx-auto">
           Stop managing 3 separate logins, 3 payment methods, and 3 disparate API keys.
-          One SDK client gives you programmatic control over voice agents, API gateways, and LLM routers.
+          One SDK client gives you programmatic control over voice agents and LLM routers.
         </p>
       </ScrollCloudReveal>
 
@@ -313,8 +313,8 @@ func main() {
                 </h3>
               </div>
               <p className="text-xs text-[#F1F5F9]/70 leading-relaxed">
-                One master key with fine-grained RBAC permissions controls your voice dispatchers,
-                gateway rate limits, and LLM token budgets.
+                One master key with fine-grained RBAC permissions controls your voice dispatchers
+                and LLM token budgets.
               </p>
             </div>
           </ScrollCloudReveal>
@@ -334,8 +334,8 @@ func main() {
                 </h3>
               </div>
               <p className="text-xs text-[#F1F5F9]/70 leading-relaxed">
-                Call Colleague streams live conversations into Thumbs Up API metrics while
-                fetching dynamic context from Sky Beak LLM in real time.
+                Call Colleague streams live conversations into unified metrics while fetching
+                dynamic context from Sky Beak LLM in real time.
               </p>
             </div>
           </ScrollCloudReveal>
@@ -355,7 +355,7 @@ func main() {
                 </h3>
               </div>
               <p className="text-xs text-[#F1F5F9]/70 leading-relaxed">
-                Call minutes, API request volume, and LLM token expenditures are bundled into
+                Call minutes and LLM token expenditures are bundled into
                 a single monthly invoice with unified credit allocations.
               </p>
             </div>

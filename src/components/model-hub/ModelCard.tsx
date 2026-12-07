@@ -18,8 +18,8 @@ export default function ModelCard({ model, onTry }: Props) {
           <Icon className="w-5 h-5 text-[#14B8A6]" />
         </div>
         <div className="flex flex-wrap justify-end gap-1.5">
-          <span className={`text-[9px] font-bold px-2 py-1 rounded-full ${model.providerType === "via_codos" ? "bg-[#14B8A6] text-[#0F172A]" : "bg-[#1E293B] border border-[#F1F5F9]/12"}`}>
-            {model.providerType === "via_codos" ? "Via Codos Official" : "Verified Developer"}
+          <span className="text-[9px] font-bold px-2 py-1 rounded-full bg-[#14B8A6] text-[#0F172A]">
+            Via Codos Official
           </span>
           <span className="text-[9px] font-mono px-2 py-1 rounded-full border border-[#F1F5F9]/12 text-[#CBD5E1]">v{model.version}</span>
         </div>
@@ -30,7 +30,7 @@ export default function ModelCard({ model, onTry }: Props) {
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <span className="text-[10px] px-2 py-1 rounded-md bg-[#F1F5F9]/6 text-[#CBD5E1]">{model.category}</span>
-        <span className="text-[10px] px-2 py-1 rounded-md border border-[#F1F5F9]/10">{model.hostingMethod === "codos_hosted" ? "CODOS-hosted" : "Developer-hosted"}</span>
+        <span className="text-[10px] px-2 py-1 rounded-md border border-[#F1F5F9]/10">CODOS-hosted</span>
       </div>
       <div className="mt-auto pt-5 space-y-3">
         <div className="flex items-end justify-between">
