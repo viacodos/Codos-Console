@@ -22,7 +22,6 @@ import {
   Layers,
   RefreshCw,
   ArrowRight,
-  ArrowLeft,
   ChevronRight,
 } from "lucide-react";
 import { api, VerificationExpired, type Staff } from "../adminApi";
@@ -280,11 +279,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
     if(paramCustomer)return "All customers";
     return owner?"Settings":"Dashboard";
   })();
-  const leaveAudit=()=>{
-    if(validFrom)router.push(validFrom);
-    else if(typeof window!=="undefined"&&window.history.length>1)router.back();
-    else router.push(auditFallbackHref);
-  };
   const backToDirectory=()=>{if(busy)return;if(section==="finance")setOverviewLoading(true);navigate(address());setSelected(undefined);setReview(undefined);setHistory(1);setError("");setNotice("");scrollTop()};
   const backToCustomer=()=>{if(busy)return;navigate(address(uid));setReview(undefined);setError("");scrollTop()};
   const backToGlobalView=()=>{if(busy)return;navigate(address(uid));setReview(undefined);setError("");scrollTop()};
@@ -294,7 +288,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
     event.preventDefault();
     if(!busy)follow();
   }
-  const stepBack=()=>review?backToEdit():isGlobalEdit?backToGlobalView():editing&&isDetailView?backToCustomer():backToDirectory();
   return <>
       {showBreadcrumbs&&(
         <nav className="ops-breadcrumbs" aria-label="Breadcrumb">
@@ -311,10 +304,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
                   <span className="ops-crumb-current" aria-current="page">Audit logs</span>
                 </li>
               </ol>
-              <button type="button" className="ops-crumb-back" onClick={leaveAudit}>
-                <ArrowLeft size={13} aria-hidden="true"/>
-                Back
-              </button>
             </>
           ) : (
             <>
@@ -355,10 +344,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
                   </li>
                 )}
               </ol>
-              <button type="button" className="ops-crumb-back" disabled={busy} onClick={stepBack}>
-                <ArrowLeft size={13} aria-hidden="true"/>
-                Back
-              </button>
             </>
           )}
         </nav>
@@ -464,7 +449,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
               <span className="ops-pill" data-tone={selected.account_status==="active"?"good":selected.account_status==="suspended"?"bad":"neutral"}>{selected.account_status}</span>
             </div>
           </div>
-          <button type="button" disabled={busy} onClick={backToDirectory}><ArrowLeft size={14} aria-hidden="true"/>Back to {sectionLabel}</button>
         </div>
         {!!selected.services?.length&&<div className="ops-chip-list" style={{marginBottom:"12px"}}>{selected.services.map(s=><span className="ops-chip" key={s.service_type}>{services[s.service_type as keyof typeof services]||s.service_type} · {s.plan} ({s.status})</span>)}</div>}
         {section==="finance"&&finance&&(showSummarySkeleton ? <div className="ops-skel ops-skel-line" style={{width:"min(460px, 100%)",margin:"0 0 14px"}} aria-label="Loading customer financial totals" /> : summary&&<p style={{fontSize:"13px",color:"var(--sub)",margin:"0 0 14px"}}>Customer totals ({start} through {end}): Net receipts <strong>{money(cash)}</strong> · Earned <strong>{earned?money(earned):"Unverified"}</strong> · Outstanding <strong>{money(summary.outstanding||0)}</strong> (shared overhead excluded).</p>)}

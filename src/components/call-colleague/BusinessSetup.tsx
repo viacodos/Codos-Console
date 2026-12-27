@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Building2, Clock, Globe, Check, Wand2, Briefcase, ArrowLeft, Scissors, Stethoscope, Plane, Scale } from "lucide-react";
-import { useOnboardingStore, useCallColleagueNavigation } from "./CallColleagueContext";
+import { Building2, Clock, Globe, Check, Wand2, Briefcase, Scissors, Stethoscope, Plane, Scale } from "lucide-react";
+import { useOnboardingStore } from "./CallColleagueContext";
 import { INDUSTRY_TEMPLATES } from "./industryTemplates";
 import { IndustryType } from "./types";
 import { Card, Button, Badge, Input, Select, cn } from "./ui";
@@ -45,7 +45,6 @@ export const Step1BusinessInfo: React.FC = () => {
     updateOperatingHour,
     nextStep,
   } = useOnboardingStore();
-  const { navigateTo } = useCallColleagueNavigation();
 
   const [isOtherIndustry, setIsOtherIndustry] = useState<boolean>(
     () =>
@@ -353,14 +352,7 @@ export const Step1BusinessInfo: React.FC = () => {
           ))}
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => navigateTo("dashboard")}
-          >
-            <ArrowLeft className="w-4 h-4" /> Back to Portal
-          </Button>
+        <div className="mt-6 flex justify-end">
           <Button
             size="lg"
             onClick={nextStep}

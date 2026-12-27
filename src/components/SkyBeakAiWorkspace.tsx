@@ -6,7 +6,7 @@
 //   Sky Beak  →  pick a type (General / Industry)  →  pick a model (what it does)  →  name it
 //            →  1. add knowledge (documents / database, optional)  →  2. generate + copy API key  →  3. chat or use the API
 // "My models" live on the Sky Beak home page; "Usage" shows requests and tokens.
-// Every screen has ONE parent: "Back" and the breadcrumb always go one level up.
+// The breadcrumb follows the parent of each screen.
 // Same backend calls as before (src/lib/skybeakApi.ts) — only the screens changed.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -17,7 +17,6 @@ import { useAuth } from "@/context/AuthContext";
 import { reportServiceError } from "@/lib/serviceErrorState";
 import {
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   BarChart3,
   Bot,
@@ -311,7 +310,6 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
   };
   const trail: Screen[] = [];
   for (let cur: Screen | null = screen; cur; cur = parentOf(cur)) trail.unshift(cur);
-  const parent = parentOf(screen);
   const base = screen.name === "base" ? baseOf(screen.baseId) : undefined;
 
   return (
@@ -329,7 +327,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
                 <React.Fragment key={i}>
                   <ChevronRight className="w-3.5 h-3.5 text-[#F1F5F9]/40" />
                   {i === trail.length - 1 ? (
-                    <span className="text-[#F1F5F9]">{labelOf(s)}</span>
+                    <span aria-current="page" className="text-[#F1F5F9]">{labelOf(s)}</span>
                   ) : (
                     <button onClick={() => go(s)} className="text-[#F1F5F9]/65 hover:text-[#14B8A6] cursor-pointer">
                       {labelOf(s)}
@@ -338,11 +336,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
                 </React.Fragment>
               ))}
             </nav>
-            {parent ? (
-              <button onClick={() => go(parent)} className="inline-flex items-center gap-1.5 text-sm font-bold text-[#F1F5F9]/80 hover:text-[#14B8A6] cursor-pointer">
-                <ArrowLeft className="w-4 h-4" /> Back to {labelOf(parent)}
-              </button>
-            ) : (
+            {screen.name === "home" && (
               <div className="text-sm text-[#F1F5F9]/70">Build your own AI assistant, then chat with it or use it from your app.</div>
             )}
           </div>
