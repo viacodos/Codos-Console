@@ -5,6 +5,7 @@ import {
   KnowledgeFAQ,
   LlmModelOption,
   OperatingHour,
+  PlanTier,
   RechargePack,
   ServiceItem,
   VoicePersona,
@@ -30,6 +31,7 @@ export const LLM_MODELS: LlmModelOption[] = [
     badge: "Advanced Reasoning",
     latency: "~480ms",
     tierHint: "Growth & Pro ($199+)",
+    minPlanTier: "growth",
     description:
       "Flagship OpenAI model for complex multi-service quotes and nuanced intake.",
   },
@@ -52,6 +54,7 @@ export const LLM_MODELS: LlmModelOption[] = [
     badge: "Complex Policies",
     latency: "~540ms",
     tierHint: "Growth & Pro ($199+)",
+    minPlanTier: "growth",
     description:
       "Top-tier instruction adherence for legal intake and strict policy rules.",
   },
@@ -78,6 +81,16 @@ export const LLM_MODELS: LlmModelOption[] = [
       "Instant turn-taking on Groq LPU hardware for zero-lag phone conversations.",
   },
 ];
+
+export function isLlmAllowedForPlan(
+  opt: LlmModelOption,
+  planTier?: PlanTier
+): boolean {
+  if (opt.minPlanTier === "growth" && (planTier || "growth") === "starter") {
+    return false;
+  }
+  return true;
+}
 
 export const DEFAULT_OPERATING_HOURS: OperatingHour[] = [
   { day: "Monday", openTime: "09:00", closeTime: "18:00", isClosed: false },

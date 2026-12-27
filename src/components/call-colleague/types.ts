@@ -91,6 +91,7 @@ export interface LlmModelOption {
   badge: string;
   latency: string;
   tierHint: string;
+  minPlanTier?: PlanTier;
   description: string;
 }
 
@@ -143,6 +144,8 @@ export interface ProvisionResponse {
 
 export interface CallLogItem {
   id: string;
+  createdAt?: string;
+  billedMinutes?: number;
   callerName: string;
   callerPhone: string;
   timestamp: string;
@@ -156,6 +159,9 @@ export interface CallLogItem {
 }
 
 export interface AppointmentItem {
+  smsConsent?: boolean;
+  reminderState?: string | null;
+  startsUtc?: string | null;
   id: string;
   clientName: string;
   clientPhone: string;
@@ -171,6 +177,7 @@ export interface AppointmentItem {
 export interface AdminUser {
   id: string;
   googleCalendarConnected?: boolean;
+  googleCalendarConfigured?: boolean;
   calendarEmail?: string;
   email: string;
   businessName: string;
@@ -227,6 +234,16 @@ export interface CustomerUsageSummary {
   totalTalkSeconds: number;
   exactTalkMinutes: number;
   billedMinutes: number;
+  realBilledMinutes?: number;
+  accountBalance?: {
+    usedMinutes: number;
+    effectiveLimitMinutes: number;
+    remainingMinutes: number;
+    rechargeMinutesBalance: number;
+    overageMinutes: number;
+    exhausted: boolean;
+  };
+  simulatedCalls?: number;
   planLimitMinutes: number;
   rechargeMinutesBalance: number;
   effectiveLimitMinutes: number;
@@ -235,6 +252,7 @@ export interface CustomerUsageSummary {
   overageRate: number;
   overageCostUsd: number;
   usagePct: number;
+  creditLimitReached?: boolean;
   alertLevel: "ok" | "warning" | "exceeded";
   capturedBookingValueUsd: number;
   estimatedRevenueUsd: number;
@@ -262,6 +280,19 @@ export interface PlatformUsageSummary {
   availableMonths: string[];
   totals: PlatformUsageTotals;
   customers: CustomerUsageSummary[];
+}
+
+export interface CallColleagueSubscriptionRow {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  plan: string;
+  status: "active" | "pending_billing";
+  hasDraft: boolean;
+  draftBusinessName: string;
+  draftUpdatedAt: string;
+  createdAt: string;
 }
 
 export type CallColleagueView =

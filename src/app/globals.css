@@ -102,11 +102,11 @@ html[data-theme="light"] .bg-black\/40 {
   background-color: #F1F5F9 !important;
 }
 
-/* Console Dashboard in Light Theme -> Pure White #FFFFFF (No Cream #F4EDE0) */
+/* Light console surfaces */
 html[data-theme="light"] .codos-dashboard,
 html[data-theme="light"] .codos-dashboard header,
 html[data-theme="light"] .codos-dashboard aside,
-html[data-theme="light"] .codos-dashboard main,
+html[data-theme="light"] .codos-dashboard > div > main,
 html[data-theme="light"] .codos-dashboard .glass-panel,
 html[data-theme="light"] .codos-dashboard .bg-\[\#0F172A\],
 html[data-theme="light"] .codos-dashboard .bg-\[\#090E1A\],
@@ -114,9 +114,26 @@ html[data-theme="light"] .codos-dashboard .bg-black\/40 {
   background-color: #FFFFFF !important;
 }
 
-html[data-theme="light"] .codos-dashboard .glass-panel {
-  border-color: rgba(20, 33, 61, 0.14) !important;
-  box-shadow: 0 10px 30px rgba(20, 33, 61, 0.06) !important;
+html[data-theme="light"] .codos-dashboard {
+  color: #0f172a;
+  & > header, & > div > aside { border-color: #e2e8f0; }
+  & .glass-panel {
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 2px 6px #19345a08 !important;
+  }
+  & > header button, & > div > aside button.codos-cta-btn {
+    box-shadow: 0 1px 3px #14213d14 !important;
+  }
+  & > header .glass-panel { box-shadow:none !important; }
+  & > header .glass-panel svg { color:#0f766e; }
+  & > div > aside button.codos-cta-btn {
+    background-color:#e2f5f1 !important;
+    border-color:transparent !important;
+    box-shadow:inset 3px 0 #0f766e !important;
+  }
+  & > div > aside button.codos-cta-btn,
+  & > div > aside button.codos-cta-btn * { color:#115e59 !important; }
+  & > div > aside button.codos-cta-btn > span { background:#ccede6 !important; }
 }
 
 /* Main Text -> Midnight Black #0B0B0C */
@@ -455,122 +472,6 @@ html[data-theme="light"] .codos-service-cloud-orb-2 {
   animation: cloudCardFloat 5.8s ease-in-out -3.4s infinite;
 }
 
-/* =====================================================================
-   CALL COLLEAGUE WORKSPACE — FULL WHITE LIGHT THEME OVERRIDES
-   Applies when <html data-theme="light"> is active on Codos Console
-   ===================================================================== */
-html[data-theme="light"] .call-colleague-root [class*="bg-slate-900"],
-html[data-theme="light"] .call-colleague-root [class*="bg-slate-950"],
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#0B1221\]"],
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#070B14\]"],
-html[data-theme="light"] .call-colleague-root [class*="via-slate-900"] {
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
-  background-image: none !important;
-  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05) !important;
-}
-
-html[data-theme="light"] .call-colleague-root .bg-gradient-to-r.from-\[\#14B8A6\] {
-  background: #14213D !important;
-  background-color: #14213D !important;
-  background-image: none !important;
-}
-
-html[data-theme="light"] .call-colleague-root [class*="bg-slate-800"] {
-  background-color: #F1F5F9 !important;
-}
-
-html[data-theme="light"] .call-colleague-root [class*="hover\:bg-slate-800"]:hover,
-html[data-theme="light"] .call-colleague-root [class*="hover\:bg-slate-700"]:hover,
-html[data-theme="light"] .call-colleague-root [class*="hover\:bg-slate-900"]:hover {
-  background-color: #F8FAFC !important;
-}
-
-/* Modal overlay backdrop stays dimmed in light theme while dialog box is crisp white */
-html[data-theme="light"] .call-colleague-root .fixed.inset-0 {
-  background-color: rgba(15, 23, 42, 0.45) !important;
-}
-html[data-theme="light"] .call-colleague-root .fixed.inset-0 > div {
-  background-color: #FFFFFF !important;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18) !important;
-}
-
-/* Selected / active outline containers in light theme */
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#14B8A6\]\/10"],
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#14B8A6\]\/12"],
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#14B8A6\]\/15"],
-html[data-theme="light"] .call-colleague-root [class*="bg-\[\#14B8A6\]\/20"] {
-  background-color: #F0F4FA !important;
-}
-
-/* Crisp Borders in White Theme */
-html[data-theme="light"] .call-colleague-root [class*="border-slate-800"],
-html[data-theme="light"] .call-colleague-root [class*="border-slate-700"],
-html[data-theme="light"] .call-colleague-root [class*="divide-slate-800"] > * + * {
-  border-color: rgba(15, 23, 42, 0.12) !important;
-}
-
-/* Primary & Secondary Typography in White Theme */
-html[data-theme="light"] .call-colleague-root .text-white,
-html[data-theme="light"] .call-colleague-root .text-slate-100,
-html[data-theme="light"] .call-colleague-root .text-slate-200,
-html[data-theme="light"] .call-colleague-root .text-slate-300,
-html[data-theme="light"] .call-colleague-root .text-teal-100 {
-  color: #0B0B0C !important;
-}
-
-html[data-theme="light"] .call-colleague-root .text-slate-400,
-html[data-theme="light"] .call-colleague-root .text-slate-500 {
-  color: #475569 !important;
-}
-
-html[data-theme="light"] .call-colleague-root .text-\[\#2DD4BF\] {
-  color: #14213D !important;
-}
-
-html[data-theme="light"] .call-colleague-root input,
-html[data-theme="light"] .call-colleague-root select,
-html[data-theme="light"] .call-colleague-root option {
-  background-color: #FFFFFF !important;
-  color: #0B0B0C !important;
-  border-color: rgba(15, 23, 42, 0.18) !important;
-}
-
-html[data-theme="light"] .call-colleague-root input::placeholder {
-  color: #94A3B8 !important;
-}
-
-/* Keep solid primary buttons, step circles & icon badges crisp Navy #14213D with pure White #FFFFFF text/icons */
-html[data-theme="light"] .call-colleague-root .cc-solid-badge,
-html[data-theme="light"] .call-colleague-root div.bg-\[\#14B8A6\],
-html[data-theme="light"] .call-colleague-root button.bg-\[\#14B8A6\] {
-  background-color: #14213D !important;
-  border-color: #14213D !important;
-  color: #FFFFFF !important;
-}
-
-html[data-theme="light"] .call-colleague-root .cc-solid-badge *,
-html[data-theme="light"] .call-colleague-root div.bg-\[\#14B8A6\] *,
-html[data-theme="light"] .call-colleague-root button.bg-\[\#14B8A6\] * {
-  color: #FFFFFF !important;
-}
-
-/* Code blocks in Voice API Keys & SDK tab stay crisp light editor style */
-html[data-theme="light"] .call-colleague-root pre {
-  background-color: #F8FAFC !important;
-  border-color: rgba(15, 23, 42, 0.12) !important;
-  color: #0F172A !important;
-}
-html[data-theme="light"] .call-colleague-root pre .text-\[\#E2E8F0\] {
-  color: #14213D !important;
-}
-html[data-theme="light"] .call-colleague-root pre .text-\[\#14B8A6\] {
-  color: #059669 !important;
-}
-html[data-theme="light"] .call-colleague-root pre .text-\[\#93C5FD\] {
-  color: #0284C7 !important;
-}
-
 /* Custom Call Colleague Select Dropdown Scrollbar & Light Theme */
 .cc-select-scroll::-webkit-scrollbar {
   width: 6px;
@@ -586,37 +487,52 @@ html[data-theme="light"] .call-colleague-root pre .text-\[\#93C5FD\] {
   background: rgba(20, 184, 166, 0.5);
 }
 
-html[data-theme="light"] .call-colleague-root .cc-select-trigger {
-  background-color: #FFFFFF !important;
-  color: #0B0B0C !important;
-  border-color: rgba(15, 23, 42, 0.18) !important;
-}
-html[data-theme="light"] .call-colleague-root .cc-select-trigger:hover {
-  background-color: #F8FAFC !important;
-  border-color: rgba(20, 33, 61, 0.35) !important;
+/* Scope the daylight palette to marketing pages. */
+html[data-theme="light"] .landing-home {
+  &,& .bg-\[\#0F172A\],& .bg-\[\#090E1A\] {background-color:#f8fafc !important}
+  & .landing-hero {
+    background:radial-gradient(ellipse at 83% 38%,#ccfbf1 0%,transparent 42%),
+      radial-gradient(ellipse at 68% 55%,#dbeafe 0%,transparent 52%),#f8fafc;
+    height:auto;
+  }
+  & .hero-effect {display:none}
+  & .hero-stage h1 {color:#14213d !important;font-weight:600;letter-spacing:-.045em;line-height:1.08}
+  & .hero-actions {flex-direction:column;align-items:flex-start;margin-top:20px;gap:24px}
+  & .hero-actions p {color:#475569 !important;font-size:1rem;line-height:1.65}
+  & .hero-actions > div {flex-wrap:wrap}
+  & .hero-stage {justify-content:center;gap:36px;padding-block:clamp(32px,6vh,76px)}
+  & .hero-preview {position:static;order:2;justify-content:center;margin:0}
+  @media (min-width:1024px) {
+    & .hero-stage {display:grid;grid-template-columns:minmax(0,1fr) 395px;align-items:center;gap:5vw}
+    & .hero-stage h1 {font-size:clamp(46px,4.7vw,76px)}
+  }
 }
 
-html[data-theme="light"] .cc-select-menu {
-  background-color: #FFFFFF !important;
-  border-color: rgba(15, 23, 42, 0.14) !important;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
+/* Model catalog surfaces and controls in daylight. Scope to the page content. */
+html[data-theme="light"] main.model-hub {
+  background: #f7f8fa !important;
+  color: #17253b;
 }
-html[data-theme="light"] .cc-select-menu .cc-select-search {
-  background-color: #F8FAFC !important;
-  color: #0F172A !important;
-  border-color: rgba(15, 23, 42, 0.14) !important;
+html[data-theme="light"] .model-hub > div > header {
+  background: linear-gradient(120deg, #eaf6f4, #f8fafc) !important;
+  border-color: #cbdedb;
 }
-html[data-theme="light"] .cc-select-menu .cc-select-option {
-  color: #334155 !important;
+html[data-theme="light"] .model-hub > div .glass-panel {
+  background: #fff !important;
+  border-color: #d5dde5 !important;
+  box-shadow: 0 3px 14px rgb(20 33 61 / 5%) !important;
 }
-html[data-theme="light"] .cc-select-menu .cc-select-option:hover {
-  background-color: #F1F5F9 !important;
-  color: #0F172A !important;
+html[data-theme="light"] .model-hub > div [class~="text-[#CBD5E1]"] {
+  color: #475569 !important;
 }
-html[data-theme="light"] .cc-select-menu .cc-select-option-selected {
-  background-color: rgba(20, 33, 61, 0.08) !important;
-  color: #14213D !important;
+html[data-theme="light"] .model-hub > div :is(input, select, option) {
+  color-scheme: light;
+  background: #fff !important;
+  color: #1e293b !important;
+  border-color: #b7c3cf !important;
 }
-html[data-theme="light"] .cc-select-menu .cc-select-option-selected svg {
-  color: #14213D !important;
+html[data-theme="light"] .model-hub > div input::placeholder { color: #526376; }
+html[data-theme="light"] .model-hub > div :is(input, select):focus-visible {
+  outline: 2px solid #0f766e;
+  outline-offset: 2px;
 }

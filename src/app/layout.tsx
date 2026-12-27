@@ -142,8 +142,20 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en" className="dark scroll-smooth">
+    <html lang="en" className="dark scroll-smooth" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
+        {/* Restore the preference before paint, including direct console visits. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function () {
+              var theme = "dark";
+              try {
+                if (localStorage.getItem("codos-theme") === "light") theme = "light";
+              } catch {}
+              document.documentElement.setAttribute("data-theme", theme);
+            })();`,
+          }}
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

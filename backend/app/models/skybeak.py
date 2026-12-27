@@ -155,6 +155,7 @@ class UsageLog(Base):
     __tablename__ = "usage_logs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     configured_model_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     channel: Mapped[str] = mapped_column(String(16), nullable=False)  # "web_chat" | "external_api"
@@ -163,6 +164,24 @@ class UsageLog(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     status_code: Mapped[int] = mapped_column(Integer, default=200)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SkyBeakFailureLog(Base):
+    """Milestone 2: Failure records stored separately from billed UsageLog rows."""
+    __tablename__ = "skybeak_failure_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    configured_model_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_category: Mapped[str] = mapped_column(String(48), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+Index("ix_skybeak_failure_logs_user_created", SkyBeakFailureLog.user_id, SkyBeakFailureLog.created_at)
 
 
 class CustomFeatureRequest(Base):

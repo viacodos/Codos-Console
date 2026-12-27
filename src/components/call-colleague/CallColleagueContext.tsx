@@ -1,7 +1,9 @@
 "use client";
 
+import { browserTimezone } from "./timezones";
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { callColleagueFetch } from "@/lib/serviceErrorState";
+import { useAuth } from "@/context/AuthContext";
+import { ccAuthFetch } from "./hooks";
 import {
   AdminUser,
   AppointmentItem,
@@ -89,6 +91,7 @@ export interface OnboardingStoreState {
   setPhoneCountry: (country: PhoneCountry) => void;
   setSelectedPhoneNumber: (num: string) => void;
   setProvisionedResult: (agentId: string, phoneNumber: string) => void;
+  hydrateDraft: (config: Record<string, unknown>, jumpToStep?: number) => void;
   resetWizard: () => void;
 }
 
@@ -97,6 +100,7 @@ export type VapiSyncStatus = "idle" | "syncing" | "synced" | "failed";
 export interface AdminStoreState {
   user: AdminUser | null;
   agents: AdminUser[];
+  agentsLoaded: boolean;
   vapiSyncStatus: VapiSyncStatus;
   isAuthenticated: boolean;
   callLogs: CallLogItem[];
@@ -133,10 +137,12 @@ export interface AdminStoreState {
   updateAppointmentStatus: (
     id: string,
     status: AppointmentItem["status"]
-  ) => void;
-  rescheduleAppointment: (id: string, newDateTime: string) => void;
+  ) => Promise<boolean>;
+  activityError: string | null;
+  refreshActivity: () => Promise<void>;
+  rescheduleAppointment: (id: string, newDateTime: string) => Promise<boolean>;
   simulateIncomingCall: () => void;
-  publishToVapi: (agentId?: string) => Promise<{ success: boolean; message: string; assistantId?: string }>;
+  retrySync: () => void;
   switchDemoTenant: (preset: "salon" | "clinic") => void;
 }
 
@@ -176,7 +182,14 @@ export const CallColleagueProvider: React.FC<{
   children: React.ReactNode;
   initialView?: CallColleagueView;
 }> = ({ children, initialView = "onboarding" }) => {
-  const [activeView, setActiveView] = useState<CallColleagueView>(initialView);
+  const { token } = useAuth();
+  const [activeView, setActiveView] = useState<CallColleagueView>(() => {
+    if (typeof window === "undefined") return initialView;
+    const saved = window.sessionStorage.getItem("cc_active_view_v1");
+    return saved === "onboarding" || saved === "dashboard" || saved === "login"
+      ? saved
+      : initialView;
+  });
 
   // Onboarding Store State
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -184,7 +197,11 @@ export const CallColleagueProvider: React.FC<{
   const [businessName, setBusinessName] = useState<string>("");
   const [industry, setIndustry] = useState<IndustryType>("salon");
   const [customIndustry, setCustomIndustry] = useState<string>("");
-  const [timezone, setTimezone] = useState<string>("Asia/Colombo");
+  const [timezone, setTimezone] = useState<string>("");
+  useEffect(() => {
+    // Detect once after hydration. Restored drafts and manual choices take precedence.
+    setTimezone(current => current || browserTimezone());
+  }, []);
   const [operatingHours, setOperatingHours] = useState<OperatingHour[]>(
     DEFAULT_OPERATING_HOURS
   );
@@ -230,73 +247,141 @@ export const CallColleagueProvider: React.FC<{
   // Admin Store State
   const [user, setUser] = useState<AdminUser | null>(DEFAULT_ADMIN_USER);
   const [agents, setAgents] = useState<AdminUser[]>([DEFAULT_ADMIN_USER]);
-  const [vapiSyncStatus, setVapiSyncStatus] = useState<VapiSyncStatus>("idle");
+  const [agentsLoaded, setAgentsLoaded] = useState<boolean>(false);
+  const [syncStates, setSyncStates] = useState<Record<string, VapiSyncStatus>>({});
+  const vapiSyncStatus = user ? syncStates[user.id] ?? "idle" : "idle";
+  const pendingEdits = React.useRef(new Map<string, Partial<AdminUser>>());
+  const syncing = React.useRef(new Set<string>());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [callLogs, setCallLogs] = useState<CallLogItem[]>(MOCK_CALL_LOGS);
+  const [callLogs, setCallLogs] = useState<CallLogItem[]>(token ? [] : MOCK_CALL_LOGS);
   const [appointments, setAppointments] =
-    useState<AppointmentItem[]>(MOCK_APPOINTMENTS);
+    useState<AppointmentItem[]>(token ? [] : MOCK_APPOINTMENTS);
 
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const activityRequest = React.useRef(0);
   const loadTenantActivity = async (tenantId: string, isCancelled?: () => boolean) => {
-    const [callsRes, apptsRes] = await Promise.all([
-      callColleagueFetch(`${API_BASE_URL}/calls?tenantId=${encodeURIComponent(tenantId)}`),
-      callColleagueFetch(`${API_BASE_URL}/appointments?tenantId=${encodeURIComponent(tenantId)}`),
-    ]);
-    if (isCancelled?.()) return;
-    if (callsRes.ok) {
-      const callsData = (await callsRes.json()) as { calls?: CallLogItem[] };
-      if (Array.isArray(callsData.calls)) {
-        setCallLogs(callsData.calls);
+    const request = ++activityRequest.current;
+    const stale = () => isCancelled?.() || activityRequest.current !== request;
+    const errors = await Promise.all(
+      (["calls", "appointments"] as const).map(async (resource) => {
+        try {
+          const response = await ccAuthFetch(API_BASE_URL + "/" + resource + "?tenantId=" + encodeURIComponent(tenantId));
+          if (response.status === 401) return "Please sign in again to refresh " + resource + ".";
+          if (!response.ok) return "Could not refresh " + resource + " (HTTP " + response.status + ").";
+          const rows = (await response.json())[resource];
+          if (!Array.isArray(rows)) return "Unexpected response for " + resource + ".";
+          if (!stale()) {
+            if (resource === "calls") setCallLogs(rows);
+            else setAppointments(rows);
+          }
+          return null;
+        } catch {
+          return "Could not load " + resource + ". Check the connection and retry.";
+        }
+      })
+    );
+    if (!stale()) setActivityError(errors.filter(Boolean).join(" ") || null);
+  };
+
+  const saveAppointment = async (id: string, changes: Partial<AppointmentItem>) => {
+    const request = activityRequest.current;
+    let saved = changes;
+    if (user && !user.id.startsWith("ag_demo_") && user.id !== "usr_demo_01") {
+      try {
+        const response = await ccAuthFetch(API_BASE_URL + "/appointments/" + encodeURIComponent(id), {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(changes),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "Appointment update failed");
+        saved = result.appointment;
+      } catch (error) {
+        if (request === activityRequest.current) setActivityError(error instanceof Error ? error.message : "Appointment update failed");
+        return false;
       }
     }
-    if (apptsRes.ok) {
-      const apptsData = (await apptsRes.json()) as {
-        appointments?: AppointmentItem[];
-      };
-      if (Array.isArray(apptsData.appointments)) {
-        setAppointments(apptsData.appointments);
+    if (request !== activityRequest.current) return false;
+    setActivityError(null);
+    setAppointments(prev => prev.map(apt => apt.id === id ? { ...apt, ...saved } : apt));
+    return true;
+  };
+
+  // Serialize saves per agent. New edits take precedence over failed edits.
+  const syncAgent = async (id: string) => {
+    if (syncing.current.has(id)) return;
+    syncing.current.add(id);
+    const status = (value: VapiSyncStatus) =>
+      setSyncStates(prev => ({ ...prev, [id]: value }));
+    status("syncing");
+    const url = `${API_BASE_URL}/agents/${encodeURIComponent(id)}`;
+    try {
+      let synced = false;
+      if (!pendingEdits.current.has(id)) {
+        // The save succeeded but the live assistant needs another update.
+        const response = await ccAuthFetch(url + "/publish", { method: "POST" });
+        synced = response.ok && (await response.json()).published === true;
       }
+      while (pendingEdits.current.has(id)) {
+        const edits = pendingEdits.current.get(id)!;
+        pendingEdits.current.delete(id);
+        try {
+          const response = await ccAuthFetch(url, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(edits),
+          });
+          if (!response.ok) throw new Error("Save failed");
+          const data = await response.json();
+          synced = data.vapiSynced === true;
+          const tenant: AdminUser | undefined = data.tenant;
+          if (tenant && !pendingEdits.current.has(id)) {
+            setAgents(prev => prev.some(agent => agent.id === id)
+              ? prev.map(agent => agent.id === id ? tenant : agent)
+              : [tenant, ...prev]);
+          }
+        } catch (error) {
+          pendingEdits.current.set(id, { ...edits, ...pendingEdits.current.get(id) });
+          throw error;
+        }
+      }
+      status(synced ? "synced" : "failed");
+    } catch {
+      status("failed");
+    } finally {
+      syncing.current.delete(id);
     }
   };
 
-  const pushTenantUpdates = (tenantId: string, updates: Partial<AdminUser>) => {
-    setVapiSyncStatus("syncing");
-    callColleagueFetch(`${API_BASE_URL}/agents/${encodeURIComponent(tenantId)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          setVapiSyncStatus("failed");
-          return;
-        }
-        const data = (await res.json()) as {
-          tenant?: AdminUser;
-          vapiSynced?: boolean;
-        };
-        if (data.tenant) {
-          setAgents((prev) =>
-            prev.some((a) => a.id === data.tenant!.id)
-              ? prev.map((a) => (a.id === data.tenant!.id ? data.tenant! : a))
-              : [data.tenant!, ...prev]
-          );
-        }
-        setVapiSyncStatus(data.vapiSynced ? "synced" : "failed");
-      })
-      .catch((err) => {
-        console.warn("[CallColleague] Tenant sync failed:", err);
-        setVapiSyncStatus("failed");
-      });
+  const pushTenantUpdates = (id: string, updates: Partial<AdminUser>) => {
+    setAgents(prev => prev.map(agent => agent.id === id ? { ...agent, ...updates } : agent));
+    pendingEdits.current.set(id, { ...pendingEdits.current.get(id), ...updates });
+    void syncAgent(id);
   };
 
   useEffect(() => {
     let active = true;
     const loadPersistedState = async () => {
-      try {
-        const agentsRes = await callColleagueFetch(`${API_BASE_URL}/agents`);
+      activityRequest.current++;
+      setActivityError(null);
+      if (!token) {
         if (!active) return;
-        let selectedId = DEFAULT_ADMIN_USER.id;
-        if (agentsRes.ok) {
+        setAgents([DEFAULT_ADMIN_USER]);
+        setUser(DEFAULT_ADMIN_USER);
+        setCallLogs(MOCK_CALL_LOGS);
+        setAppointments(MOCK_APPOINTMENTS);
+        setAgentsLoaded(true);
+        return;
+      }
+      setAgentsLoaded(false);
+      setAgents([]);
+      setCallLogs([]);
+      setAppointments([]);
+      try {
+        const agentsRes = await ccAuthFetch(`${API_BASE_URL}/agents`);
+        if (!active) return;
+        if (!agentsRes.ok) throw new Error();
+        {
           const agentsData = (await agentsRes.json()) as {
             agents?: AdminUser[];
           };
@@ -304,25 +389,32 @@ export const CallColleagueProvider: React.FC<{
             setAgents(agentsData.agents);
             const urlAgentId =
               typeof window !== "undefined"
-                ? new URLSearchParams(window.location.search).get("agentId")
+                ? new URLSearchParams(window.location.search).get("agentId") ||
+                  window.sessionStorage.getItem("cc_selected_agent_id_v1")
                 : null;
             const picked =
               (urlAgentId && agentsData.agents.find((a) => a.id === urlAgentId)) ||
               agentsData.agents[0];
             setUser(picked);
-            selectedId = picked.id;
+            await loadTenantActivity(picked.id, () => !active);
+          } else {
+            setAgents([]);
+            setUser(DEFAULT_ADMIN_USER);
+            setCallLogs([]);
+            setAppointments([]);
           }
         }
-        await loadTenantActivity(selectedId, () => !active);
       } catch {
-        // Keep seeded defaults if API routes are unavailable
+        if (active) setActivityError("Could not load your agents. Please reload this page.");
+      } finally {
+        if (active) setAgentsLoaded(true);
       }
     };
     loadPersistedState();
     return () => {
       active = false;
     };
-  }, []);
+  }, [token]);
 
   const onboardingValue: OnboardingStoreState = {
     currentStep,
@@ -439,6 +531,43 @@ export const CallColleagueProvider: React.FC<{
       setProvisionedAgentId(agentId);
       setVirtualPhoneNumber(phoneNumber);
     },
+    hydrateDraft: (config, jumpToStep) => {
+      if (typeof config.businessName === "string") setBusinessName(config.businessName);
+      if (typeof config.industry === "string") setIndustry(config.industry as IndustryType);
+      if (typeof config.customIndustry === "string") setCustomIndustry(config.customIndustry);
+      if (typeof config.timezone === "string") setTimezone(config.timezone);
+      if (Array.isArray(config.operatingHours)) setOperatingHours(config.operatingHours as OperatingHour[]);
+      if (Array.isArray(config.services)) setServices(config.services as ServiceItem[]);
+      if (Array.isArray(config.departments)) setDepartments(config.departments as DepartmentRoute[]);
+      if (Array.isArray(config.knowledgeFaqs)) setKnowledgeFaqs(config.knowledgeFaqs as KnowledgeFAQ[]);
+      if (config.voicePersona && typeof config.voicePersona === "object") {
+        setVoicePersona(config.voicePersona as VoicePersona);
+      }
+      if (typeof config.llmProvider === "string") setLlmProvider(config.llmProvider as LlmProvider);
+      if (typeof config.llmModel === "string") setLlmModelState(config.llmModel);
+      if (typeof config.googleCalendarConnected === "boolean") {
+        setGoogleCalendarConnected(config.googleCalendarConnected);
+      }
+      if (typeof config.calendarEmail === "string") setCalendarEmail(config.calendarEmail);
+      if (typeof config.telephonySetupType === "string") {
+        setTelephonySetupType(config.telephonySetupType as TelephonySetupType);
+      }
+      if (typeof config.forwardingNumber === "string") setForwardingNumber(config.forwardingNumber);
+      if (typeof config.selectedCarrierId === "string") setSelectedCarrierId(config.selectedCarrierId);
+      if (typeof config.isNumberVerified === "boolean") setIsNumberVerified(config.isNumberVerified);
+      if (config.sipConfig && typeof config.sipConfig === "object") {
+        setSipConfigState((prev) => ({ ...prev, ...(config.sipConfig as Partial<SipTrunkConfig>) }));
+      }
+      if (typeof config.planTier === "string") setPlanTier(config.planTier as PlanTier);
+      if (typeof config.phoneCountry === "string") setPhoneCountry(config.phoneCountry as PhoneCountry);
+      if (typeof config.selectedPhoneNumber === "string") {
+        setSelectedPhoneNumber(config.selectedPhoneNumber);
+      }
+      setMaxUnlockedStep(6);
+      if (typeof jumpToStep === "number") {
+        setCurrentStep(Math.max(1, Math.min(6, jumpToStep)));
+      }
+    },
     resetWizard: () => {
       setCurrentStep(1);
       setMaxUnlockedStep(1);
@@ -466,6 +595,7 @@ export const CallColleagueProvider: React.FC<{
   const adminValue: AdminStoreState = {
     user,
     agents,
+    agentsLoaded,
     vapiSyncStatus,
     isAuthenticated,
     callLogs,
@@ -494,7 +624,11 @@ export const CallColleagueProvider: React.FC<{
       const found = agents.find((a) => a.id === agentId);
       if (found) {
         setUser(found);
-        setVapiSyncStatus("idle");
+        setAppointments([]);
+        setCallLogs([]);
+        if (typeof window !== "undefined") {
+          window.sessionStorage.setItem("cc_selected_agent_id_v1", found.id);
+        }
         void loadTenantActivity(agentId).catch(() => {});
       }
     },
@@ -636,37 +770,20 @@ export const CallColleagueProvider: React.FC<{
       pushTenantUpdates(user.id, { operatingHours: nextHours });
     },
 
-    updateAppointmentStatus: (id, status) => {
-      setAppointments((prev) =>
-        prev.map((apt) => (apt.id === id ? { ...apt, status } : apt))
-      );
-      callColleagueFetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-      }).catch(() => {});
+    activityError,
+    refreshActivity: async () => {
+      if (user && !user.id.startsWith("ag_demo_") && user.id !== "usr_demo_01") {
+        await loadTenantActivity(user.id);
+      }
     },
-
-    rescheduleAppointment: (id, newDateTime) => {
-      setAppointments((prev) =>
-        prev.map((apt) =>
-          apt.id === id
-            ? { ...apt, dateTime: newDateTime, status: "rescheduled" }
-            : apt
-        )
-      );
-      callColleagueFetch(`${API_BASE_URL}/appointments/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dateTime: newDateTime }),
-      }).catch(() => {});
-    },
+    updateAppointmentStatus: (id, status) => saveAppointment(id, { status }),
+    rescheduleAppointment: (id, dateTime) => saveAppointment(id, { dateTime, status: "rescheduled" }),
 
     simulateIncomingCall: () => {
       const currentUser = user || DEFAULT_ADMIN_USER;
       void (async () => {
         try {
-          const res = await callColleagueFetch(`${API_BASE_URL}/calls`, {
+          const res = await ccAuthFetch(`${API_BASE_URL}/calls`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tenantId: currentUser.id }),
@@ -761,54 +878,13 @@ export const CallColleagueProvider: React.FC<{
       })();
     },
 
-    publishToVapi: async (agentId?: string) => {
-      const currentUser = user || DEFAULT_ADMIN_USER;
-      const targetId = agentId || currentUser.id;
-      setVapiSyncStatus("syncing");
-      try {
-        const res = await fetch(
-          `${API_BASE_URL}/agents/${encodeURIComponent(targetId)}/publish`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-          }
-        );
-        const data = (await res.json()) as {
-          published?: boolean;
-          message?: string;
-          assistantId?: string;
-          detail?: string;
-        };
-        if (res.ok && data.published) {
-          setVapiSyncStatus("synced");
-          return {
-            success: true,
-            message:
-              data.message ||
-              `Published to Vapi successfully (${data.assistantId}).`,
-            assistantId: data.assistantId,
-          };
-        } else {
-          setVapiSyncStatus("failed");
-          return {
-            success: false,
-            message: data.detail || data.message || "Failed to publish to Vapi.",
-            assistantId: data.assistantId,
-          };
-        }
-      } catch (err) {
-        setVapiSyncStatus("failed");
-        return {
-          success: false,
-          message:
-            err instanceof Error
-              ? err.message
-              : "Network error publishing to Vapi.",
-        };
-      }
+    retrySync: () => {
+      if (user && vapiSyncStatus === "failed") void syncAgent(user.id);
     },
 
     switchDemoTenant: (preset) => {
+      activityRequest.current++;
+      setActivityError(null);
       const data = DEMO_TENANT_PRESETS[preset];
       const template = INDUSTRY_TEMPLATES[data.industry];
       const voice =
@@ -816,7 +892,6 @@ export const CallColleagueProvider: React.FC<{
         VOICE_PERSONAS[0];
 
       setIsAuthenticated(true);
-      setVapiSyncStatus("idle");
       setUser((prev) => ({
         ...(prev || DEFAULT_ADMIN_USER),
         id: preset === "clinic" ? "ag_demo_clinic" : "ag_demo_salon",
@@ -835,7 +910,15 @@ export const CallColleagueProvider: React.FC<{
 
   return (
     <NavigationContext.Provider
-      value={{ activeView, navigateTo: (view) => setActiveView(view) }}
+      value={{
+        activeView,
+        navigateTo: (view) => {
+          setActiveView(view);
+          if (typeof window !== "undefined" && view !== "success") {
+            window.sessionStorage.setItem("cc_active_view_v1", view);
+          }
+        },
+      }}
     >
       <OnboardingContext.Provider value={onboardingValue}>
         <AdminContext.Provider value={adminValue}>

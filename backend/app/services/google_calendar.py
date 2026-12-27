@@ -161,10 +161,11 @@ async def get_busy(
     day_start: datetime,
     day_end: datetime,
     tz: ZoneInfo,
+    fresh: bool = False,
 ) -> list[dict[str, str]]:
     key = (tenant_id, day_start.strftime("%Y-%m-%d"))
     cached = _busy_cache.get(key)
-    if cached and cached[1] > time.time():
+    if not fresh and cached and cached[1] > time.time():
         return cached[0]
 
     token = await _access_token(tenant_id, integ)
@@ -180,7 +181,10 @@ async def get_busy(
         )
     if res.status_code >= 400:
         raise RuntimeError(f"Google freeBusy failed: {res.text}")
-    busy = res.json()["calendars"][integ.calendar_id].get("busy", [])
+    calendar = res.json()["calendars"][integ.calendar_id]
+    if calendar.get("errors"):
+        raise RuntimeError("Calendar availability unavailable")
+    busy = calendar["busy"]
     _busy_cache[key] = (busy, time.time() + 180)
     return busy
 
@@ -218,11 +222,37 @@ async def delete_event(
 ) -> None:
     token = await _access_token(tenant_id, integ)
     async with httpx.AsyncClient(timeout=10.0) as client:
-        await client.delete(
+        result = await client.delete(
             f"{GOOGLE_API}/calendars/{urllib.parse.quote(integ.calendar_id)}/events/{event_id}",
             headers={"Authorization": f"Bearer {token}"},
         )
+    if result.status_code not in (404, 410):
+        result.raise_for_status()
     _busy_cache.clear()
+
+
+async def move_event(tenant, integ, event_id, start, end):
+    token = await _access_token(tenant.id, integ)
+    url = f"{GOOGLE_API}/calendars/{urllib.parse.quote(integ.calendar_id, safe='')}/events"
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get(url, headers=headers, params={
+            "timeMin": start.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true",
+        })
+        response.raise_for_status()
+        events = response.json()
+        if events.get("nextPageToken") or any(
+            e.get("id") != event_id and e.get("transparency") != "transparent"
+            and e.get("status") != "cancelled" for e in events.get("items", [])
+        ):
+            return False
+        result = await client.patch(f"{url}/{urllib.parse.quote(event_id, safe='')}", headers=headers, json={
+            "start": {"dateTime": start.isoformat(), "timeZone": tenant.timezone},
+            "end": {"dateTime": end.isoformat(), "timeZone": tenant.timezone},
+        })
+        result.raise_for_status()
+    _busy_cache.clear()
+    return True
 
 
 def overlaps(busy: list[dict[str, str]], slot_start: datetime, slot_end: datetime) -> bool:
@@ -247,3 +277,14 @@ __all__ = [
     "overlaps",
     "timedelta",
 ]
+
+async def read_linked_event(tenant_id, integ, event_id):
+    token = await _access_token(tenant_id, integ)
+    url = f"{GOOGLE_API}/calendars/{urllib.parse.quote(integ.calendar_id, safe='')}/events"
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get(f"{url}/{urllib.parse.quote(event_id, safe='')}",
+                                    headers={"Authorization": f"Bearer {token}"})
+    if response.status_code == 410:
+        return {"status": "cancelled"}
+    response.raise_for_status()
+    return response.json()

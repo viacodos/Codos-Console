@@ -42,6 +42,7 @@ from app.models.skybeak import (
     DocumentChunk,
     KnowledgeSource,
     ProcessingJob,
+    SkyBeakFailureLog,
     UsageLog,
 )
 from app.rag.db_connector import test_and_inspect_external_db
@@ -480,12 +481,76 @@ async def get_processing_job_status(
 # ---------------------------------------------------------------------------
 # 4. Online Chatbot Interface (#15, #22) & External Developer API Gateway (#17)
 # ---------------------------------------------------------------------------
+def _classify_skybeak_failure(status_code: int) -> str:
+    if status_code == 402:
+        return "insufficient_tokens"
+    if status_code == 429:
+        return "rate_limited"
+    if status_code == 504:
+        return "timeout"
+    if status_code == 503:
+        return "provider_unavailable"
+    if 400 <= status_code < 500:
+        return "client_error"
+    return "internal_error"
+
+
+async def _record_skybeak_failure(
+    db: AsyncSession,
+    *,
+    request_id: str,
+    user_id: str,
+    configured_model_id: str | None,
+    channel: str,
+    status_code: int,
+    latency_ms: int,
+    error_category: str | None = None,
+) -> None:
+    """Record a failure separately from UsageLog, deduplicated by shared request_id."""
+    try:
+        await db.rollback()
+    except Exception:
+        pass
+    try:
+        existing_success = await db.scalar(
+            select(UsageLog.id).where(UsageLog.request_id == request_id)
+        )
+        if existing_success is not None:
+            return
+        existing_failure = await db.scalar(
+            select(SkyBeakFailureLog.id).where(SkyBeakFailureLog.request_id == request_id)
+        )
+        if existing_failure is not None:
+            return
+        db.add(
+            SkyBeakFailureLog(
+                request_id=request_id,
+                user_id=user_id,
+                configured_model_id=configured_model_id,
+                channel=channel,
+                error_category=error_category or _classify_skybeak_failure(status_code),
+                status_code=status_code,
+                latency_ms=max(0, latency_ms),
+                created_at=datetime.utcnow(),
+            )
+        )
+        await db.commit()
+    except Exception:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+
+
 async def _execute_rag_chat(
     db: AsyncSession,
     model: ConfiguredModel,
     payload: ChatCompletionRequest,
     channel: str,
+    request_id: str | None = None,
 ) -> dict:
+    from app.services.prepaid import check_tokens
+    await check_tokens(db, model.user_id, 1)
     started = time.perf_counter()
     base_model = await db.get(BaseModelCatalog, model.base_model_id)
     if not base_model:
@@ -591,6 +656,7 @@ async def _execute_rag_chat(
             )
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Inference failed: {exc}. Retry the request.") from exc
+    await check_tokens(db, model.user_id, gen["prompt_tokens"] + gen["completion_tokens"], lock=True)
     gen["latency_ms"] = int((time.perf_counter() - started) * 1000)
 
     if channel == "web_chat":
@@ -616,6 +682,7 @@ async def _execute_rag_chat(
 
     db.add(
         UsageLog(
+            request_id=request_id,
             user_id=model.user_id,
             configured_model_id=model.id,
             channel=channel,
@@ -646,10 +713,48 @@ async def chat_with_configured_model(
     db: AsyncSession = Depends(get_db),
 ):
     model = await _get_owned_model(db, model_id, user_id)
+    req_id = str(uuid4())
+    started = time.perf_counter()
     try:
-        return await asyncio.wait_for(_execute_rag_chat(db, model, payload, channel="web_chat"), timeout=50)
+        return await asyncio.wait_for(
+            _execute_rag_chat(db, model, payload, channel="web_chat", request_id=req_id),
+            timeout=50,
+        )
     except asyncio.TimeoutError as exc:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=user_id,
+            configured_model_id=model.id,
+            channel="web_chat",
+            status_code=504,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_category="timeout",
+        )
         raise HTTPException(status_code=504, detail="Request timed out. Retry the request.") from exc
+    except HTTPException as exc:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=user_id,
+            configured_model_id=model.id,
+            channel="web_chat",
+            status_code=exc.status_code,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+        raise
+    except Exception:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=user_id,
+            configured_model_id=model.id,
+            channel="web_chat",
+            status_code=500,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_category="internal_error",
+        )
+        raise
 
 
 @router.get("/models/{model_id}/chat/history")
@@ -692,15 +797,56 @@ async def external_developer_api_chat(
     if not api_key:
         raise HTTPException(status_code=401, detail="Invalid or revoked SkyBeak API key")
 
+    from app.models.user import User
+    if await db.scalar(select(User.account_status).where(User.id == api_key.user_id)) != "active":
+        raise HTTPException(403, "Customer account unavailable")
     api_key.last_used_at = datetime.utcnow()
     model = await db.get(ConfiguredModel, api_key.configured_model_id)
     if not model:
         raise HTTPException(status_code=404, detail="Target model no longer exists")
 
+    req_id = str(uuid4())
+    started = time.perf_counter()
     try:
-        return await asyncio.wait_for(_execute_rag_chat(db, model, payload, channel="external_api"), timeout=50)
+        return await asyncio.wait_for(
+            _execute_rag_chat(db, model, payload, channel="external_api", request_id=req_id),
+            timeout=50,
+        )
     except asyncio.TimeoutError as exc:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=api_key.user_id,
+            configured_model_id=model.id,
+            channel="external_api",
+            status_code=504,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_category="timeout",
+        )
         raise HTTPException(status_code=504, detail="Request timed out. Retry the request.") from exc
+    except HTTPException as exc:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=api_key.user_id,
+            configured_model_id=model.id,
+            channel="external_api",
+            status_code=exc.status_code,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
+        raise
+    except Exception:
+        await _record_skybeak_failure(
+            db,
+            request_id=req_id,
+            user_id=api_key.user_id,
+            configured_model_id=model.id,
+            channel="external_api",
+            status_code=500,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_category="internal_error",
+        )
+        raise
 
 
 # ---------------------------------------------------------------------------

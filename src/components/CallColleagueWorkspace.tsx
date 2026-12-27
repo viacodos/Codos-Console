@@ -1,13 +1,9 @@
 "use client";
 
-import React from "react";
+import { useAuth } from "@/context/AuthContext";
+import { Headphones, ShieldCheck } from "lucide-react";
+import "./call-colleague/workspace.css";
 import { ServiceSessionAction } from "@/components/auth/ServiceSessionAction";
-import {
-  PhoneCall,
-  LayoutDashboard,
-  Wand2,
-  ShieldCheck,
-} from "lucide-react";
 import {
   CallColleagueProvider,
   useCallColleagueNavigation,
@@ -21,64 +17,33 @@ interface CallColleagueWorkspaceProps {
   isLightTheme?: boolean;
 }
 
-function CallColleagueInnerWorkspace() {
-  const { activeView, navigateTo } = useCallColleagueNavigation();
+function WorkspaceHeader() {
+  const { user, loading, authRecoveryRequired } = useAuth();
+  return (
+    <header className="cc-heading">
+      <div className="flex items-center gap-3">
+        <span className="cc-logo"><Headphones size={22} /></span>
+        <div>
+          <h1>Call Colleague</h1>
+          <p className="hidden sm:block">Manage your AI receptionist</p>
+        </div>
+      </div>
+      {!loading && (!user || authRecoveryRequired) && (
+        <ServiceSessionAction serviceName="Call Colleague" />
+      )}
+    </header>
+  );
+}
 
-  const isStudioActive =
-    activeView === "onboarding" || activeView === "success";
+function CallColleagueInnerWorkspace() {
+  const { activeView } = useCallColleagueNavigation();
+
   const isPortalActive =
     activeView === "dashboard" || activeView === "login";
 
   return (
-    <div className="call-colleague-root space-y-6 animate-in fade-in duration-200">
-      {/* Top Mode Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0B1221]/90 border border-slate-800/90 shadow-lg">
-        <div className="flex items-center gap-2.5">
-          <div className="cc-solid-badge w-9 h-9 rounded-xl bg-[#14B8A6] flex items-center justify-center text-[#0F172A] shadow-md shadow-[#14B8A6]/25">
-            <PhoneCall className="w-4 h-4 stroke-[2.2]" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-white">
-                CallColleague<span className="text-[#14B8A6]">.ai</span>
-              </span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#14B8A6]/15 text-[#14B8A6] border border-[#14B8A6]/35">
-                Next.js 16 Integrated
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              24/7 Autonomous AI Voice Receptionist Studio & Customer Portal
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <ServiceSessionAction serviceName="Call Colleague" serviceType="call_colleague" />
-          <button
-            type="button"
-            onClick={() => navigateTo("onboarding")}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${isStudioActive
-              ? "bg-[#14B8A6] text-[#0F172A] shadow-md shadow-[#14B8A6]/25"
-              : "bg-slate-950/80 text-slate-300 hover:text-white border border-slate-800"
-              }`}
-          >
-            <Wand2 className="w-3.5 h-3.5" />
-            <span>Agent Setup Studio (6-Step Wizard)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateTo("dashboard")}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${isPortalActive
-              ? "bg-[#14B8A6] text-[#0F172A] shadow-md shadow-[#14B8A6]/25"
-              : "bg-slate-950/80 text-slate-300 hover:text-white border border-slate-800"
-              }`}
-          >
-            <LayoutDashboard className="w-3.5 h-3.5" />
-            <span>Customer Admin Portal</span>
-          </button>
-        </div>
-      </div>
+    <div className="call-colleague-root flex min-w-0 flex-col gap-4 animate-in fade-in duration-200">
+      <WorkspaceHeader />
 
       {/* Main Active View */}
       {isPortalActive ? <AdminPortal /> : <OnboardingStudio />}
@@ -90,7 +55,6 @@ function CallColleagueInnerWorkspace() {
           CallColleague AI Receptionist Platform — Powered by Vapi, Twilio &
           Google Calendar Sync
         </span>
-        <span>Sub-600ms Voice Latency • Multi-Tenant SaaS</span>
       </div>
     </div>
   );

@@ -410,7 +410,54 @@ export interface ProvisioningStepResult {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000/api/v1";
 
+export function getCcAuthHeaders(
+  extra?: HeadersInit
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (extra instanceof Headers) {
+    extra.forEach((value, key) => {
+      headers[key] = value;
+    });
+  } else if (Array.isArray(extra)) {
+    for (const [key, value] of extra) {
+      headers[key] = value;
+    }
+  } else if (extra) {
+    Object.assign(headers, extra);
+  }
+  if (typeof window !== "undefined" && !headers.Authorization) {
+    const token = window.localStorage.getItem("codos_access_token");
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+  }
+  return headers;
+}
+
+export function ccAuthFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  return callColleagueFetch(input, {
+    ...init,
+    headers: getCcAuthHeaders(init.headers),
+  });
+}
+
 export const api = {
+  openBilling: async (
+    action: "checkout" | "recharge" | "portal",
+    payload?: Record<string, string>
+  ) => {
+    const response = await ccAuthFetch(API_BASE_URL + "/call-colleague/billing/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const result = await response.json();
+    if (!response.ok || !result.url) throw new Error(result.detail || "Billing unavailable");
+    window.location.assign(result.url);
+  },
   provisionAgent: async (
     payload: AgentProvisionPayload,
     onStepUpdate?: (step: ProvisioningStepResult["step"]) => void
@@ -418,9 +465,9 @@ export const api = {
     onStepUpdate?.("supabase_tenant");
     onStepUpdate?.("vapi_assistant");
 
-    const response = await callColleagueFetch(`${API_BASE_URL}/agents/provision`, {
+    const response = await ccAuthFetch(`${API_BASE_URL}/agents/provision`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...(localStorage.getItem("codos_access_token") ? { Authorization: `Bearer ${localStorage.getItem("codos_access_token")}` } : {}) },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
 
@@ -471,7 +518,7 @@ export const api = {
     to?: string;
     demoCode?: string;
   }> => {
-    const response = await callColleagueFetch(`${API_BASE_URL}/telephony/otp`, {
+    const response = await ccAuthFetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -506,7 +553,7 @@ export const api = {
     mode: "twilio" | "dev";
     phoneNumber?: string;
   }> => {
-    const response = await callColleagueFetch(`${API_BASE_URL}/telephony/otp`, {
+    const response = await ccAuthFetch(`${API_BASE_URL}/telephony/otp`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -534,7 +581,7 @@ export const api = {
     agentId: string,
     updates: Record<string, unknown>
   ): Promise<{ tenant?: unknown; vapiSynced?: boolean }> => {
-    const response = await fetch(
+    const response = await ccAuthFetch(
       `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}`,
       {
         method: "PATCH",
@@ -563,7 +610,7 @@ export const api = {
     expiresInSeconds: number;
     startedAt: string;
   }> => {
-    const response = await fetch(
+    const response = await ccAuthFetch(
       `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/forwarding/verify/start`,
       {
         method: "POST",
@@ -592,7 +639,7 @@ export const api = {
     detectedAt?: string;
     message?: string;
   }> => {
-    const response = await fetch(
+    const response = await ccAuthFetch(
       `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/forwarding/verify/status`
     );
     if (!response.ok) {
@@ -608,7 +655,7 @@ export const api = {
     month?: string
   ): Promise<import("./types").PlatformUsageSummary> => {
     const qs = month ? `?month=${encodeURIComponent(month)}` : "";
-    const response = await fetch(`${API_BASE_URL}/usage/summary${qs}`);
+    const response = await ccAuthFetch(`${API_BASE_URL}/usage/summary${qs}`);
     if (!response.ok) {
       throw new Error("Failed to load platform customer usage summary.");
     }
@@ -622,9 +669,10 @@ export const api = {
     usage: import("./types").CustomerUsageSummary;
     availableMonths: string[];
     recharges: import("./types").MinuteRechargeEntry[];
+    selfRechargeEnabled?: boolean;
   }> => {
     const qs = month ? `?month=${encodeURIComponent(month)}` : "";
-    const response = await fetch(
+    const response = await ccAuthFetch(
       `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/usage${qs}`
     );
     if (!response.ok) {
@@ -639,9 +687,12 @@ export const api = {
   ): Promise<{
     recharged: boolean;
     rechargeMinutesBalance: number;
+    autoResumed?: boolean;
+    agentActive?: boolean;
+    remainingMinutes?: number;
     recharge: import("./types").MinuteRechargeEntry;
   }> => {
-    const response = await fetch(
+    const response = await ccAuthFetch(
       `${API_BASE_URL}/agents/${encodeURIComponent(agentId)}/usage/recharge`,
       {
         method: "POST",
@@ -654,6 +705,67 @@ export const api = {
         detail?: string;
       };
       throw new Error(err.detail || "Failed to apply minute top-up.");
+    }
+    return response.json();
+  },
+
+  getCallColleagueRuntimeFlags: async (): Promise<{
+    devAutoActivatePlan: boolean;
+    devSelfRecharge: boolean;
+  }> => {
+    const response = await fetch(`${API_BASE_URL}/call-colleague/runtime-flags`);
+    if (!response.ok) {
+      return { devAutoActivatePlan: false, devSelfRecharge: false };
+    }
+    return response.json();
+  },
+
+  listCallColleagueSubscriptions: async (): Promise<{
+    subscriptions: import("./types").CallColleagueSubscriptionRow[];
+  }> => {
+    const response = await ccAuthFetch(
+      `${API_BASE_URL}/call-colleague/subscriptions`
+    );
+    if (!response.ok) {
+      throw new Error("Failed to load Call Colleague subscriptions.");
+    }
+    return response.json();
+  },
+
+  updateCallColleagueSubscription: async (
+    userId: string,
+    status: "active" | "pending_billing",
+    plan?: "starter" | "pro" | "enterprise"
+  ): Promise<{
+    subscription: {
+      id: string;
+      userId: string;
+      serviceType: string;
+      plan: string;
+      status: "active" | "pending_billing";
+      createdAt: string;
+    };
+    autoProvisioned?: {
+      agentId?: string;
+      virtualPhoneNumber?: string;
+      status: "active" | "failed";
+      alreadyProvisioned?: boolean;
+      error?: string;
+    } | null;
+  }> => {
+    const response = await ccAuthFetch(
+      `${API_BASE_URL}/call-colleague/subscriptions/${encodeURIComponent(userId)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(plan ? { status, plan } : { status }),
+      }
+    );
+    if (!response.ok) {
+      const err = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+      };
+      throw new Error(err.detail || "Failed to update subscription status.");
     }
     return response.json();
   },
@@ -675,12 +787,14 @@ export const useGoogleAuth = () => {
     setIsConnecting(true);
     setAuthError(null);
     try {
-      const res = await callColleagueFetch(
+      const res = await ccAuthFetch(
         `${CC_API_BASE}/integrations/google/connect?agentId=${encodeURIComponent(agentId)}`
       );
       const data = await res.json();
       if (!res.ok || !data.authUrl) {
-        throw new Error(data.detail || "Could not start Google sign-in.");
+        throw new Error(res.status === 503
+          ? "Google Calendar sync is unavailable. Contact your administrator to enable it."
+          : "Could not start Google sign-in. Please try again.");
       }
       window.location.href = data.authUrl;
     } catch (err) {
@@ -692,7 +806,7 @@ export const useGoogleAuth = () => {
   const disconnectGoogleCalendar = useCallback(async (agentId: string) => {
     setAuthError(null);
     try {
-      const res = await callColleagueFetch(
+      const res = await ccAuthFetch(
         `${CC_API_BASE}/integrations/google/${encodeURIComponent(agentId)}`,
         { method: "DELETE" }
       );

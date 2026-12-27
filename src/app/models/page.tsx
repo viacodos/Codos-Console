@@ -56,7 +56,7 @@ export default function ModelHubPage() {
   };
 
   return (
-    <main className="min-h-screen bg-[#0F172A] text-[#F1F5F9]">
+    <main className="model-hub min-h-screen bg-[#0F172A] text-[#F1F5F9]">
       <Navbar activeView="landing" />
       <div className="mx-auto max-w-7xl px-5 sm:px-8 pt-28 pb-16">
         <header className="rounded-3xl border border-[#14B8A6]/20 bg-gradient-to-br from-[#14B8A6]/10 via-[#1E293B]/70 to-[#090D16] p-6 sm:p-8">

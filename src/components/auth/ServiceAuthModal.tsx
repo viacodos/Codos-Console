@@ -14,21 +14,29 @@ type GoogleIdentity = {
 
 declare global { interface Window { google?: GoogleIdentity } }
 
-type Props = { open: boolean; serviceName?: string; onClose: () => void; onSuccess?: () => void | Promise<void> };
+type Props = { initialMode?: "create" | "sign-in"; open: boolean; serviceName?: string; onClose: () => void; onSuccess?: () => void | Promise<void> };
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
 export default function ServiceAuthModal(props: Props) {
   return props.open ? <ServiceAuthDialog {...props} /> : null;
 }
 
-function ServiceAuthDialog({ open, serviceName, onClose, onSuccess }: Props) {
+function ServiceAuthDialog({ open, initialMode, serviceName, onClose, onSuccess }: Props) {
   const { login, register, googleSignIn } = useAuth();
-  const [mode, setMode] = useState<"create" | "sign-in">("create");
+  const [mode, setMode] = useState<"create" | "sign-in">(initialMode ?? "create");
   const [form, setForm] = useState({ full_name: "", email: "", password: "", country: "", contact_number: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [googleReady, setGoogleReady] = useState(false);
   const googleButton = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    return () => element.close();
+  }, []);
 
   useEffect(() => {
     if (!open || !GOOGLE_CLIENT_ID || !googleReady || !window.google || !googleButton.current) return;
@@ -43,7 +51,7 @@ function ServiceAuthDialog({ open, serviceName, onClose, onSuccess }: Props) {
         finally { setBusy(false); }
       },
     });
-    window.google.accounts.id.renderButton(target, { theme: "outline", size: "large", text: "continue_with", width: 320 });
+    window.google.accounts.id.renderButton(target, { theme: "outline", size: "large", text: "continue_with", width: Math.min(320, target.clientWidth) });
   }, [open, googleReady, googleSignIn, onSuccess, onClose]);
 
   const submit = async (event: React.FormEvent) => {
@@ -73,14 +81,15 @@ function ServiceAuthDialog({ open, serviceName, onClose, onSuccess }: Props) {
     : <button type="button" onClick={() => setError("Google sign-in needs NEXT_PUBLIC_GOOGLE_CLIENT_ID and GOOGLE_CLIENT_ID. Use email sign-in for local testing.")} className="w-full rounded-xl border border-white/20 px-4 py-2.5 text-sm font-semibold hover:border-[#14B8A6]">Continue with Google</button>;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="service-auth-title">
+    <dialog ref={dialog} onCancel={onClose} aria-labelledby="service-auth-title"
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-[#14B8A6]/25 bg-[#111D30] p-0 text-white shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm">
       {GOOGLE_CLIENT_ID && <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" onReady={() => setGoogleReady(true)} />}
-      <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#14B8A6]/25 bg-[#111D30] p-6 text-white shadow-2xl shadow-[#14B8A6]/10">
-        <div className="flex items-start justify-between gap-4">
+      <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 bg-[#111D30] pt-4 pb-2 sm:pt-6 [@media(max-height:450px)]:static">
           <div><h2 id="service-auth-title" className="text-xl font-bold">Continue to {serviceName || "your plan"}</h2><p className="mt-1 text-sm text-[#CBD5E1]">One Codos account works across Call Colleague and SkyBeak.</p></div>
           <button type="button" onClick={onClose} aria-label="Close sign in" className="rounded-lg p-1.5 hover:bg-white/10"><X className="h-5 w-5" /></button>
         </div>
-        <div className="mt-5 grid grid-cols-2 rounded-xl border border-white/10 p-1" role="tablist" aria-label="Account access">
+        <div className="mt-2 grid grid-cols-2 rounded-xl border border-white/10 p-1" role="tablist" aria-label="Account access">
           {([ ["create", "Create Account"], ["sign-in", "Sign In"] ] as const).map(([value, label]) =>
             <button type="button" role="tab" aria-selected={mode === value} key={value} onClick={() => { setMode(value); setError(""); }} className={`rounded-lg px-3 py-2 text-sm font-semibold ${mode === value ? "bg-[#14B8A6] text-[#0F172A]" : "text-[#CBD5E1]"}`}>{label}</button>)}
         </div>
@@ -95,6 +104,6 @@ function ServiceAuthDialog({ open, serviceName, onClose, onSuccess }: Props) {
           <button disabled={busy} type="submit" className="w-full rounded-xl bg-[#14B8A6] px-4 py-3 text-sm font-bold text-[#0F172A] disabled:opacity-60">{busy ? "Please wait…" : mode === "create" ? "Create Account & Continue" : "Sign In & Continue"}</button>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

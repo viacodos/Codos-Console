@@ -2,7 +2,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.users import service_payload, user_profile
@@ -62,6 +62,8 @@ async def update_user(user_id: str, body: UserUpdate, admin: User = Depends(requ
     user = await db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
+    if await db.scalar(text("select 1 from ops_staff where user_id=:id"), {"id": user_id}):
+        raise HTTPException(409, "Manage staff access in admin settings.")
     if user.id == admin.id and (body.role == "user" or body.account_status == "suspended"):
         raise HTTPException(status_code=409, detail="You cannot remove your own admin access")
     if body.role is not None:

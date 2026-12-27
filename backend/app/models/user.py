@@ -1,10 +1,23 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, JSON, String, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+
+class ServiceBalance(Base):
+    """Billing supplies the opening token balance and current prepaid USD cents."""
+    __tablename__ = "service_balances"
+    __table_args__ = (
+        CheckConstraint("opening_tokens >= 0 AND prepaid_cents >= 0"),
+        CheckConstraint("opening_tokens IS NULL OR tokens_as_of IS NOT NULL"),
+    )
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    opening_tokens: Mapped[int | None] = mapped_column(BigInteger)
+    tokens_as_of: Mapped[datetime | None] = mapped_column(DateTime)
+    prepaid_cents: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class User(Base):
@@ -27,7 +40,17 @@ class User(Base):
     master_api_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     role: Mapped[str] = mapped_column(String(16), default="user", nullable=False)
     account_status: Mapped[str] = mapped_column(String(16), default="active", nullable=False)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+def is_email_verified(user: User) -> bool:
+    return bool(
+        getattr(user, "email_verified_at", None)
+        and getattr(user, "verified_email", None)
+        and user.verified_email.strip().lower() == (user.email or "").strip().lower()
+    )
 
 
 class UserServiceSubscription(Base):

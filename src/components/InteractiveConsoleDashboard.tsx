@@ -4,30 +4,26 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { ServiceBalances } from "./ServiceBalances";
 import { useAuth } from "@/context/AuthContext";
 import { UserWorkspaceDashboard } from "./UserWorkspaceDashboard";
-import { SignOutButton } from "./SignOutButton";
+import { AccountMenu } from "./AccountMenu";
 import { ViaCodosLogo } from "./ViaCodosLogo";
-import { SkyBeakAiWorkspace, SkyBeakSubView } from "./SkyBeakAiWorkspace";
+import { SkyBeakAiWorkspace } from "./SkyBeakAiWorkspace";
 import { CallColleagueWorkspace } from "./CallColleagueWorkspace";
+import Billing from "./Billing";
+import { UsageAnalyticsDashboard } from "./analytics/UsageAnalyticsDashboard";
 import {
   LayoutDashboard,
   PhoneCall,
   BrainCircuit,
   BarChart3,
   CreditCard,
-  Play,
   ShieldCheck,
-  Zap,
   Activity,
-  PhoneForwarded,
   ArrowRight,
-  Sparkles,
   Sun,
   Moon,
-  Building2,
-  MessageSquare,
-  UploadCloud,
   UserRound,
 } from "lucide-react";
 
@@ -42,26 +38,47 @@ export const InteractiveConsoleDashboard: React.FC<
   InteractiveConsoleDashboardProps
 > = ({ initialTab = "overview", onReturnToLanding }) => {
   const [activeTab, setActiveTab] = useState<ConsoleTab>(initialTab);
-  const [skyBeakSubView, setSkyBeakSubView] =
-    useState<SkyBeakSubView>("models");
   const [isLightTheme, setIsLightTheme] = useState(false);
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    const hashTab = window.location.hash.slice(1);
-    setActiveTab(initialTab !== "profile" && ["voice", "llm", "analytics", "billing"].includes(hashTab) ? hashTab as ConsoleTab : initialTab);
-  }, [initialTab]);
+    if (pathname !== "/console") return;
+    const readTab = () => {
+      const hash = window.location.hash.slice(1);
+      setActiveTab(["voice", "llm", "analytics", "billing"].includes(hash) ? hash as ConsoleTab : "overview");
+    };
+    readTab();
+    window.addEventListener("popstate", readTab);
+    window.addEventListener("hashchange", readTab);
+    return () => {
+      window.removeEventListener("popstate", readTab);
+      window.removeEventListener("hashchange", readTab);
+    };
+  }, [pathname]);
+
+  // A guest can sign in from inside the landing page preview.
+  useEffect(() => {
+    if (pathname === "/" && user) {
+      router.replace(activeTab === "overview" ? "/console" : `/console#${activeTab}`);
+    }
+  }, [pathname, user, activeTab, router]);
 
   const selectTab = (tab: ConsoleTab) => {
     if (tab === "profile") {
-      router.push(user?.role === "admin" ? "/admin/workspace" : "/console/profile");
-    } else if (pathname === "/console/profile") {
-      router.push(tab === "overview" ? "/console" : `/console#${tab}`);
-    } else {
-      setActiveTab(tab);
+      router.push("/console/profile");
+      return;
     }
+    const href = tab === "overview" ? "/console" : `/console#${tab}`;
+    if (pathname === "/console/profile") {
+      router.push(href);
+      return;
+    }
+    if (pathname === "/console" && activeTab !== tab) {
+      window.history.pushState(null, "", href);
+    }
+    setActiveTab(tab);
   };
 
   useEffect(() => {
@@ -85,52 +102,6 @@ export const InteractiveConsoleDashboard: React.FC<
     localStorage.setItem("codos-theme", nextTheme);
   };
 
-  // Live Test Call State
-  const [dialerNumber, setDialerNumber] = useState("+1 (555) 234-8900");
-  const [isCalling, setIsCalling] = useState(false);
-  const [callStatus, setCallStatus] = useState<string | null>(null);
-
-  // LLM Playground State
-  const [playgroundPrompt, setPlaygroundPrompt] = useState(
-    "Analyze incoming customer support transcription and route appropriate resolution."
-  );
-  const [llmOutput, setLlmOutput] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-
-  const handleTriggerTestCall = () => {
-    setIsCalling(true);
-    setCallStatus("Dialing SIP trunk via AI Call Colleague...");
-    setTimeout(() => {
-      setCallStatus("Connected! Eleanor AI Voice Colleague is speaking.");
-    }, 1500);
-    setTimeout(() => {
-      setIsCalling(false);
-      setCallStatus("Call completed cleanly • Duration: 0:42 • Latency: 78ms");
-    }, 6000);
-  };
-
-  const handleRunPlayground = () => {
-    setIsGenerating(true);
-    setLlmOutput(null);
-    setTimeout(() => {
-      setIsGenerating(false);
-      setLlmOutput(
-        JSON.stringify(
-          {
-            routed_model: "claude-3-5-sonnet",
-            cache_hit: true,
-            cost_savings: "42%",
-            latency_ms: 182,
-            intent: "billing_inquiry_high_priority",
-            suggested_action: "dispatch_voice_colleague_followup",
-          },
-          null,
-          2
-        )
-      );
-    }, 1000);
-  };
-
   return (
     <div
       className={`codos-dashboard h-screen overflow-hidden flex flex-col antialiased transition-colors duration-300 ${
@@ -147,47 +118,10 @@ export const InteractiveConsoleDashboard: React.FC<
             : "bg-[#090E1A]/95 border-[#F1F5F9]/12"
         }`}
       >
-        <div className="flex items-center gap-4">
-          <ViaCodosLogo size="sm" />
-          <div className="hidden md:flex items-center gap-2 pl-4 border-l border-[#F1F5F9]/15">
-            <span className="text-xs font-semibold text-[#F1F5F9]/75">
-              Organization:
-            </span>
-            <span
-              className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
-                isLightTheme
-                  ? "bg-[#14213D]/10 text-[#14213D]"
-                  : "bg-[#F1F5F9]/10 text-[#F1F5F9]"
-              }`}
-            >
-              Via Codos Enterprise
-            </span>
-          </div>
-        </div>
+        <ViaCodosLogo size="sm" />
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* System status pill */}
-          <div
-            className={`hidden sm:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-mono border ${
-              isLightTheme
-                ? "bg-[#14213D]/10 text-[#14213D] border-[#14213D]/25 font-semibold"
-                : "bg-[#14B8A6]/15 text-[#14B8A6] border-[#14B8A6]/30"
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full animate-pulse ${
-                isLightTheme ? "bg-[#14213D]" : "bg-[#14B8A6]"
-              }`}
-            />
-            <span>99.99% Operational</span>
-          </div>
-
-          {/* Credits Balance */}
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1 rounded-full glass-panel text-xs">
-            <CreditCard className="w-3.5 h-3.5 text-[#14B8A6]" />
-            <span className="text-[#F1F5F9]/70">Credits:</span>
-            <span className="font-bold text-[#F1F5F9]">$4,820.00</span>
-          </div>
+          <ServiceBalances service={activeTab === "voice" ? "minutes" : activeTab === "llm" ? "tokens" : undefined} />
 
           {/* Theme Toggle Button */}
           <button
@@ -205,8 +139,6 @@ export const InteractiveConsoleDashboard: React.FC<
             )}
           </button>
 
-          <SignOutButton className={isLightTheme ? "border border-[#14213D]/20 bg-[#14213D]/10 text-[#14213D] hover:bg-[#14213D]/20" : "border border-[#14B8A6]/35 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
-
           {onReturnToLanding && (
             <button
               onClick={onReturnToLanding}
@@ -218,15 +150,7 @@ export const InteractiveConsoleDashboard: React.FC<
             </button>
           )}
 
-          <div
-            className={`w-8 h-8 rounded-full hidden sm:flex items-center justify-center text-xs font-bold shadow-md ${
-              isLightTheme
-                ? "bg-[#14213D] !text-[#FFFFFF]"
-                : "bg-[#14B8A6] text-[#0F172A]"
-            }`}
-          >
-            VC
-          </div>
+          {user && <AccountMenu key={user.id} user={user} light={isLightTheme} onSelect={selectTab} />}
         </div>
       </header>
 
@@ -277,13 +201,13 @@ export const InteractiveConsoleDashboard: React.FC<
                 },
                 {
                   id: "analytics",
-                  label: "Observability & Metrics",
+                  label: "Usage & Analytics",
                   icon: BarChart3,
                   badge: null,
                 },
                 {
                   id: "billing",
-                  label: "Unified Invoices",
+                  label: "Billing & Invoices",
                   icon: CreditCard,
                   badge: null,
                 },
@@ -331,7 +255,6 @@ export const InteractiveConsoleDashboard: React.FC<
                 );
               })}
             </nav>
-            {user?.role === "admin" && <Link href="/admin" className="mt-3 block rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#14B8A6] hover:bg-[#14B8A6]/10">Admin Portal</Link>}
           </div>
 
           {/* Bottom account info */}
@@ -357,6 +280,8 @@ export const InteractiveConsoleDashboard: React.FC<
               ...(user?.role !== "admin" ? [{ id: "profile", label: "Profile & Workspace" }] : []),
               { id: "voice", label: "Call Colleague" },
               { id: "llm", label: "Sky Beak LLM" },
+              { id: "analytics", label: "Usage & Analytics" },
+              { id: "billing", label: "Billing & Invoices" },
             ].map((t) => (
               <button
                 key={t.id}
@@ -479,7 +404,7 @@ export const InteractiveConsoleDashboard: React.FC<
                       </p>
                     </div>
                     <button
-                      onClick={() => setActiveTab("voice")}
+                      onClick={() => selectTab("voice")}
                       className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Configure Voice Colleague</span>
@@ -521,7 +446,7 @@ export const InteractiveConsoleDashboard: React.FC<
                       </p>
                     </div>
                     <button
-                      onClick={() => setActiveTab("llm")}
+                      onClick={() => selectTab("llm")}
                       className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <span>Open Sky Beak LLM</span>
@@ -621,32 +546,37 @@ export const InteractiveConsoleDashboard: React.FC<
              ======================================================== */}
           {activeTab === "llm" && (
             <SkyBeakAiWorkspace
-              key={skyBeakSubView}
-              initialSubView={skyBeakSubView}
+              initialSubView="models"
               isLightTheme={isLightTheme}
             />
           )}
 
-          {/* Fallback for analytics or billing tabs */}
-          {(activeTab === "analytics" || activeTab === "billing") && (
-            <div className="p-12 rounded-3xl glass-panel text-center space-y-4">
-              <CreditCard className="w-10 h-10 text-[#14B8A6] mx-auto" />
-              <h2 className="text-xl font-bold text-[#F1F5F9]">
-                {activeTab === "analytics"
-                  ? "Observability & Metrics"
-                  : "Unified Invoices & Billing"}
-              </h2>
-              <p className="text-xs text-[#F1F5F9]/75 max-w-md mx-auto">
-                Consolidated billing statements, real-time telemetry, and audit logs are accessible via the unified Codos Console account.
-              </p>
-              <button
-                onClick={() => setActiveTab("overview")}
-                className="codos-cta-btn px-4 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold cursor-pointer"
-              >
-                Return to Overview
-              </button>
-            </div>
+          {/* Usage & Analytics tab */}
+          {activeTab === "analytics" && (
+            user ? (
+              <UsageAnalyticsDashboard
+                key={user.id}
+                onNavigateConsoleTab={(tab) => selectTab(tab)}
+              />
+            ) : (
+              <div className="p-12 rounded-3xl glass-panel text-center space-y-4">
+                <BarChart3 className="w-10 h-10 text-[#14B8A6] mx-auto" />
+                <h2 className="text-xl font-bold text-[#F1F5F9]">Usage &amp; Analytics</h2>
+                <p className="text-xs text-[#F1F5F9]/75 max-w-md mx-auto">
+                  Sign in to inspect your real service balances, usage trends, alerts, and downloadable reports.
+                </p>
+                <Link
+                  href="/console#analytics"
+                  className="codos-cta-btn inline-flex px-4 py-2 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold"
+                >
+                  Sign in to Console
+                </Link>
+              </div>
+            )
           )}
+
+          {activeTab === "billing" && (user ? <Billing key={user.id}/> :
+            <section className="glass-panel rounded-2xl p-6"><h2 className="text-xl font-bold">Billing &amp; Invoices</h2><Link href="/console#billing">Sign in to view your billing records</Link></section>)}
         </main>
       </div>
     </div>

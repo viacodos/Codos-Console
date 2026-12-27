@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+from datetime import datetime, timezone
 import json
 import time
 
@@ -96,15 +97,19 @@ async def google_sign_in(body: GoogleRequest, db: AsyncSession = Depends(get_db)
         user = await db.scalar(select(User).where(User.email == email))
         if user is not None and user.google_sub and user.google_sub != google_sub:
             raise HTTPException(status_code=409, detail="Email is linked to another Google account")
+    verified_now = datetime.now(timezone.utc)
     if user is None:
         user = User(full_name=(claims.get("name") or email.split("@")[0])[:180],
-                    email=email, password_hash=None, auth_provider="google", google_sub=google_sub)
+                    email=email, password_hash=None, auth_provider="google", google_sub=google_sub,
+                    email_verified_at=verified_now, verified_email=email)
         db.add(user)
     else:
         if user.account_status != "active":
             raise HTTPException(status_code=403, detail="Account suspended")
         user.google_sub = google_sub
         user.auth_provider = "google"
+        user.email_verified_at = verified_now
+        user.verified_email = email
         if not user.full_name.strip() and claims.get("name"):
             user.full_name = claims["name"][:180]
     try:
@@ -117,4 +122,8 @@ async def google_sign_in(body: GoogleRequest, db: AsyncSession = Depends(get_db)
         if user.account_status != "active":
             raise HTTPException(status_code=403, detail="Account suspended") from exc
     await db.refresh(user)
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user_profile(user)}
+    profile = user_profile(user)
+    picture = claims.get("picture")
+    if isinstance(picture, str) and picture.startswith("https://"):
+        profile["picture"] = picture
+    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": profile}

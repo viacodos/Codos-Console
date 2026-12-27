@@ -5,6 +5,7 @@ import socket
 import time
 from datetime import datetime
 from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import decrypt_secret, hash_api_key
-from app.models.marketplace import GatewayUsageLog, MarketplaceProduct
+from app.models.marketplace import GatewayRejectionLog, GatewayUsageLog, MarketplaceProduct
 from app.models.skybeak import ApiKey
 
 router = APIRouter(prefix="/gateway", tags=["CODOS API Gateway"])
@@ -67,6 +68,65 @@ def upstream_credentials(product: MarketplaceProduct) -> tuple[str, str] | None:
     return header, secret
 
 
+def _classify_gateway_rejection(status_code: int) -> str:
+    if status_code == 429:
+        return "rate_limited"
+    if status_code == 402:
+        return "insufficient_balance"
+    if status_code == 403:
+        return "access_disabled"
+    if status_code == 404:
+        return "product_unavailable"
+    return "other"
+
+
+async def _record_gateway_rejection(
+    db: AsyncSession,
+    *,
+    request_id: str,
+    user_id: str,
+    customer_key_id: str | None,
+    product_id: str | None,
+    status_code: int,
+    latency_ms: int,
+    category: str | None = None,
+) -> None:
+    """Record local gateway-generated rejections separately from proxied upstream responses."""
+    try:
+        await db.rollback()
+    except Exception:
+        pass
+    try:
+        proxied = await db.scalar(
+            select(GatewayUsageLog.id).where(GatewayUsageLog.request_id == request_id)
+        )
+        if proxied is not None:
+            return
+        existing = await db.scalar(
+            select(GatewayRejectionLog.id).where(GatewayRejectionLog.request_id == request_id)
+        )
+        if existing is not None:
+            return
+        db.add(
+            GatewayRejectionLog(
+                request_id=request_id,
+                user_id=user_id,
+                customer_key_id=customer_key_id,
+                product_id=product_id,
+                rejection_category=category or _classify_gateway_rejection(status_code),
+                status_code=status_code,
+                latency_ms=max(0, latency_ms),
+                created_at=datetime.utcnow(),
+            )
+        )
+        await db.commit()
+    except Exception:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+
+
 @router.get("/{slug}/{path:path}", name="gateway_get")
 @router.post("/{slug}/{path:path}", name="gateway_post")
 @router.put("/{slug}/{path:path}", name="gateway_put")
@@ -96,6 +156,22 @@ async def proxy_marketplace_request(
     if customer_key is None:
         raise HTTPException(status_code=401, detail="The CODOS API key is invalid or inactive.")
 
+    request_id = str(uuid4())
+    req_started = time.perf_counter()
+
+    from app.models.user import User
+    if await db.scalar(select(User.account_status).where(User.id == customer_key.user_id)) != "active":
+        await _record_gateway_rejection(
+            db,
+            request_id=request_id,
+            user_id=customer_key.user_id,
+            customer_key_id=customer_key.id,
+            product_id=None,
+            status_code=403,
+            latency_ms=round((time.perf_counter() - req_started) * 1000),
+            category="access_disabled",
+        )
+        raise HTTPException(403, "Customer account unavailable")
     product_result = await db.execute(
         select(MarketplaceProduct).where(
             MarketplaceProduct.slug == slug,
@@ -104,12 +180,45 @@ async def proxy_marketplace_request(
     )
     product = product_result.scalar_one_or_none()
     if product is None:
+        await _record_gateway_rejection(
+            db,
+            request_id=request_id,
+            user_id=customer_key.user_id,
+            customer_key_id=customer_key.id,
+            product_id=None,
+            status_code=404,
+            latency_ms=round((time.perf_counter() - req_started) * 1000),
+            category="product_unavailable",
+        )
         raise HTTPException(status_code=404, detail="Published marketplace product not found.")
 
     segments = path.split("/")
     if any(segment in {".", ".."} for segment in segments):
+        await _record_gateway_rejection(
+            db,
+            request_id=request_id,
+            user_id=customer_key.user_id,
+            customer_key_id=customer_key.id,
+            product_id=product.id,
+            status_code=400,
+            latency_ms=round((time.perf_counter() - req_started) * 1000),
+            category="other",
+        )
         raise HTTPException(status_code=400, detail="Invalid upstream endpoint path.")
-    await validate_public_target(product.base_url)
+    try:
+        await validate_public_target(product.base_url)
+    except HTTPException as exc:
+        await _record_gateway_rejection(
+            db,
+            request_id=request_id,
+            user_id=customer_key.user_id,
+            customer_key_id=customer_key.id,
+            product_id=product.id,
+            status_code=exc.status_code,
+            latency_ms=round((time.perf_counter() - req_started) * 1000),
+            category="other",
+        )
+        raise
 
     target_url = f"{product.base_url.rstrip('/')}/{quote(path, safe='/@:+,;=-._~')}"
     if request.url.query:
@@ -124,6 +233,20 @@ async def proxy_marketplace_request(
     if credentials:
         headers[credentials[0]] = credentials[1]
 
+    from app.services.prepaid import reserve_request, settle_request
+    try:
+        reservation = await reserve_request(db, customer_key.user_id, slug, request.headers.get("Idempotency-Key"))
+    except HTTPException as exc:
+        await _record_gateway_rejection(
+            db,
+            request_id=request_id,
+            user_id=customer_key.user_id,
+            customer_key_id=customer_key.id,
+            product_id=product.id,
+            status_code=exc.status_code,
+            latency_ms=round((time.perf_counter() - req_started) * 1000),
+        )
+        raise
     started = time.perf_counter()
     status_code = 502
     response_content = b'{"detail":"Upstream request failed."}'
@@ -155,6 +278,7 @@ async def proxy_marketplace_request(
         latency_ms = round((time.perf_counter() - started) * 1000)
         db.add(
             GatewayUsageLog(
+                request_id=request_id,
                 product_id=product.id,
                 developer_id=product.developer_id,
                 customer_key_id=customer_key.id,
@@ -165,6 +289,7 @@ async def proxy_marketplace_request(
                 created_at=datetime.utcnow(),
             )
         )
+        await settle_request(db, reservation, 200 <= status_code < 300)
         customer_key.last_used_at = datetime.utcnow()
         await db.commit()
 

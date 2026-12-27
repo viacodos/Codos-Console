@@ -170,6 +170,15 @@ class CcCallLog(Base):
     recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     transcript: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+    # Milestone 2 nullable telemetry (does not alter billing)
+    direction: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    end_reason: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    transfer_attempted: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    transfer_completed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    outcome_source: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     tenant: Mapped["CcTenant"] = relationship(back_populates="call_logs")
 
@@ -193,6 +202,10 @@ class CcAppointment(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="confirmed")
     booked_via: Mapped[str] = mapped_column(String(64), nullable=False, default="AI Voice Receptionist")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    starts_utc: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    sms_consent_at: Mapped[datetime | None] = mapped_column(DateTime)
+    confirmation_state: Mapped[str | None] = mapped_column(String(24))
+    reminder_state: Mapped[str | None] = mapped_column(String(24))
     gcal_event_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
@@ -254,3 +267,61 @@ class CcMinuteRecharge(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     tenant: Mapped["CcTenant"] = relationship(back_populates="minute_recharges")
+
+
+class CcQuotaPause(Base):
+    __tablename__ = "cc_quota_pauses"
+
+    id: Mapped[str] = mapped_column(ForeignKey("cc_tenants.id", ondelete="CASCADE"), primary_key=True)
+
+
+class CcBillingEvent(Base):
+    __tablename__ = "cc_billing_events"
+
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(128), index=True)
+    kind: Mapped[str] = mapped_column(String(80))
+    reference: Mapped[str] = mapped_column(String(128))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime)
+    period_start: Mapped[datetime | None] = mapped_column(DateTime)
+    period_end: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class CcRateBucket(Base):
+    __tablename__ = "cc_rate_buckets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    hits: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class CcSyncJob(Base):
+    __tablename__ = "cc_sync_jobs"
+
+    id: Mapped[str] = mapped_column(ForeignKey("cc_tenants.id", ondelete="CASCADE"), primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    due_at: Mapped[datetime] = mapped_column(DateTime, index=True, default=datetime.utcnow)
+    error: Mapped[str | None] = mapped_column(String(120))
+
+
+class CcArchivedUsage(Base):
+    __tablename__ = "cc_archived_usage"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=generate_uuid)
+    owner: Mapped[str] = mapped_column(String(128), index=True)
+    agent_id: Mapped[str] = mapped_column(String(64))
+    minutes: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class CcProvisionOperation(Base):
+    __tablename__ = "cc_provision_operations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(128))
+    assistant_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    phone_sid: Mapped[str | None] = mapped_column(String(64))
+    number: Mapped[str | None] = mapped_column(String(64))
+    phone_id: Mapped[str | None] = mapped_column(String(64))
+    stage: Mapped[str] = mapped_column(String(32))

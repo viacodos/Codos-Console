@@ -87,6 +87,7 @@ class GatewayUsageLog(Base):
     __tablename__ = "gateway_usage_logs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     product_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     developer_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
     customer_key_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
@@ -97,4 +98,20 @@ class GatewayUsageLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class GatewayRejectionLog(Base):
+    """Milestone 2: Attributable local gateway-generated rejections (distinct from upstream 429s)."""
+    __tablename__ = "gateway_rejection_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    request_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(128), index=True, nullable=False)
+    customer_key_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    product_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    rejection_category: Mapped[str] = mapped_column(String(48), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 Index("ix_gateway_usage_product_created", GatewayUsageLog.product_id, GatewayUsageLog.created_at)
+Index("ix_gateway_rejection_logs_user_created", GatewayRejectionLog.user_id, GatewayRejectionLog.created_at)

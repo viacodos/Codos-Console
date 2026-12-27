@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { X, Loader2, ChevronDown, Check, Search } from "lucide-react";
+import { X, Loader2, ChevronDown, ChevronLeft, ChevronRight, Check, Search } from "lucide-react";
 
 export function cn(
   ...inputs: (string | undefined | null | false)[]
@@ -76,7 +76,7 @@ export const Card: React.FC<CardProps> = ({ children, className }) => {
   return (
     <div
       className={cn(
-        "rounded-2xl border border-slate-800/80 bg-[#0B1221]/85 backdrop-blur-xl p-6 shadow-xl",
+        "cc-card p-6",
         className
       )}
     >
@@ -101,10 +101,8 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const variants = {
-    primary:
-      "bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] font-bold shadow-lg shadow-[#14B8A6]/25 border border-[#14B8A6]/50",
-    secondary:
-      "bg-[#14B8A6]/12 hover:bg-[#14B8A6]/20 text-[#14B8A6] border border-[#14B8A6]/30",
+    primary: "border border-transparent",
+    secondary: "border border-transparent",
     outline:
       "bg-transparent hover:bg-slate-800/60 text-slate-300 border border-slate-700",
     danger:
@@ -120,9 +118,11 @@ export const Button: React.FC<ButtonProps> = ({
 
   return (
     <button
+      data-variant={variant}
+      aria-busy={isLoading}
       disabled={disabled || isLoading}
       className={cn(
-        "inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        "cc-button inline-flex items-center justify-center font-semibold transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
         variants[variant],
         sizes[size],
         className
@@ -261,6 +261,7 @@ export const Select: React.FC<SelectProps> = ({
   } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -319,6 +320,7 @@ export const Select: React.FC<SelectProps> = ({
 
   const openMenu = useCallback(() => {
     if (disabled || !triggerRef.current) return;
+    setPortalHost(triggerRef.current.closest("dialog") ?? document.body);
     const rect = triggerRef.current.getBoundingClientRect();
     const minMenuWidth = Math.max(rect.width, size === "sm" ? 190 : 220);
     const clampedLeft = Math.max(
@@ -553,7 +555,7 @@ export const Select: React.FC<SelectProps> = ({
               )}
             </div>
           </div>,
-          document.body
+          portalHost ?? document.body
         )}
     </div>
   );
@@ -563,6 +565,7 @@ interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  drawer?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -572,30 +575,31 @@ export const Modal: React.FC<ModalProps> = ({
   onClose,
   title,
   children,
+  drawer,
   className,
 }) => {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !isOpen) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isOpen]);
   if (!isOpen) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-150">
-      <div
-        className={cn(
-          "w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl relative",
-          className
-        )}
-      >
-        <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-800">
+  return createPortal(
+    <dialog ref={ref} aria-label={title} className={cn("cc-dialog", drawer && "cc-drawer", className)}
+      onCancel={e => { e.preventDefault(); onClose(); }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="p-4 sm:p-6">
+        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-800">
           <h3 className="text-base font-bold text-white">{title}</h3>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-          >
-            <X className="w-4 h-4" />
+          <button type="button" aria-label="Close dialog" onClick={onClose} className="p-2 rounded-lg text-slate-400 hover:bg-slate-800">
+            <X size={18}/>
           </button>
         </div>
         {children}
       </div>
-    </div>
+    </dialog>, document.body
   );
 };
 
@@ -682,6 +686,140 @@ export const AudioVisualizerOrb: React.FC<AudioVisualizerOrbProps> = ({
   return (
     <div className="flex flex-col items-center justify-center">
       <canvas ref={canvasRef} width={170} height={170} className="mx-auto" />
+    </div>
+  );
+};
+
+interface PaginationProps {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
+  pageSizeOptions?: number[];
+  itemLabel?: string;
+  className?: string;
+}
+
+export const Pagination: React.FC<PaginationProps> = ({
+  page,
+  pageSize,
+  totalItems,
+  onPageChange,
+  onPageSizeChange,
+  pageSizeOptions = [5, 10, 20, 50],
+  itemLabel = "items",
+  className,
+}) => {
+  if (totalItems <= 0) return null;
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize + 1;
+  const end = Math.min(totalItems, safePage * pageSize);
+
+  const pageNumbers: (number | "ellipsis")[] = [];
+  if (totalPages <= 5) {
+    for (let i = 1; i <= totalPages; i++) {
+      pageNumbers.push(i);
+    }
+  } else {
+    pageNumbers.push(1);
+    if (safePage > 3) pageNumbers.push("ellipsis");
+    const windowStart = Math.max(2, safePage - 1);
+    const windowEnd = Math.min(totalPages - 1, safePage + 1);
+    for (let i = windowStart; i <= windowEnd; i++) {
+      pageNumbers.push(i);
+    }
+    if (safePage < totalPages - 2) pageNumbers.push("ellipsis");
+    pageNumbers.push(totalPages);
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400",
+        className
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span>
+          Showing{" "}
+          <strong className="text-white">
+            {start}–{end}
+          </strong>{" "}
+          of <strong className="text-white">{totalItems}</strong> {itemLabel}
+        </span>
+
+        {onPageSizeChange && (
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span>Rows:</span>
+            <select
+              aria-label={`Rows per page for ${itemLabel}`}
+              value={pageSize}
+              onChange={(e) => {
+                onPageSizeChange(Number(e.target.value));
+                onPageChange(1);
+              }}
+              className="rounded-lg bg-slate-950 border border-slate-800 px-2 py-1 text-xs text-white focus:border-[#14B8A6] focus:outline-none cursor-pointer"
+            >
+              {pageSizeOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => onPageChange(safePage - 1)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs font-semibold text-slate-300 hover:border-slate-700 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            aria-label="Previous page"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Prev</span>
+          </button>
+
+          {pageNumbers.map((item, idx) =>
+            item === "ellipsis" ? (
+              <span key={`el_${idx}`} className="px-2 text-slate-500">
+                …
+              </span>
+            ) : (
+              <button
+                key={item}
+                type="button"
+                onClick={() => onPageChange(item)}
+                className={cn(
+                  "min-w-[30px] h-7 px-2 rounded-lg text-xs font-bold transition cursor-pointer",
+                  item === safePage
+                    ? "bg-[#14B8A6] text-[#0F172A] shadow-sm"
+                    : "border border-slate-800 bg-slate-950 text-slate-400 hover:border-slate-700 hover:text-white"
+                )}
+              >
+                {item}
+              </button>
+            )
+          )}
+
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => onPageChange(safePage + 1)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs font-semibold text-slate-300 hover:border-slate-700 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            aria-label="Next page"
+          >
+            <span className="hidden sm:inline">Next</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

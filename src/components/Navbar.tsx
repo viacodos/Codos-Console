@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect, useSyncExternalStore } from "react";
+import { ServiceBalances } from "./ServiceBalances";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { ViaCodosLogo } from "./ViaCodosLogo";
 import { useAuth } from "@/context/AuthContext";
-import { useServiceError } from "@/lib/serviceErrorState";
 import { SignOutButton } from "./SignOutButton";
 import { ServiceSessionAction } from "./auth/ServiceSessionAction";
 import {
@@ -14,6 +15,35 @@ import {
   X,
   ChevronRight,
 } from "lucide-react";
+
+const THEME_EVENT = "codos-theme-change";
+
+function subscribeTheme(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(THEME_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(THEME_EVENT, onStoreChange);
+  };
+}
+
+function getThemeSnapshot(): "dark" | "light" {
+  try {
+    return localStorage.getItem("codos-theme") === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+function getServerThemeSnapshot(): "dark" | "light" {
+  return "dark";
+}
+
+function ApiMarketplaceBalance() {
+  const pathname = usePathname();
+  if (pathname !== "/apis" && !pathname.startsWith("/apis/")) return null;
+  return <ServiceBalances service="prepaidCents" />;
+}
 
 interface NavbarProps {
   activeView?: "landing" | "dashboard";
@@ -27,25 +57,23 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [activeNav, setActiveNav] = useState("Services");
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const theme = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    getServerThemeSnapshot
+  );
   const { user, authRecoveryRequired } = useAuth();
-  const skybeakError = useServiceError("skybeak");
-  const callColleagueError = useServiceError("call_colleague");
-  const showSessionAction = !user || authRecoveryRequired || skybeakError || callColleagueError;
+  const showSessionAction = !user || authRecoveryRequired;
 
   useEffect(() => {
-    const saved = localStorage.getItem("codos-theme") as "dark" | "light" | null;
-    if (saved === "light" || saved === "dark") {
-      setTheme(saved);
-      document.documentElement.setAttribute("data-theme", saved);
-    }
-  }, []);
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   const toggleTheme = () => {
     const nextTheme = theme === "dark" ? "light" : "dark";
-    setTheme(nextTheme);
     document.documentElement.setAttribute("data-theme", nextTheme);
     localStorage.setItem("codos-theme", nextTheme);
+    window.dispatchEvent(new Event(THEME_EVENT));
   };
 
   useEffect(() => {
@@ -62,18 +90,14 @@ export const Navbar: React.FC<NavbarProps> = ({
     { label: "Model Hub", href: "/models" },
     { label: "API Marketplace", href: "/apis" },
     { label: "Pricing", href: "#pricing" },
-    ...(user?.role === "admin" ? [{ label: "Admin Portal", href: "/admin" }] : []),
   ];
 
   const handleNavClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     item: { label: string; href: string }
   ) => {
-    // External routes (not hash anchors) — navigate directly
-    if (!item.href.startsWith("#")) {
-      window.location.href = item.href;
-      return;
-    }
+    // External routes (not hash anchors) — let the anchor handle navigation
+    if (!item.href.startsWith("#")) return;
     e.preventDefault();
     setActiveNav(item.label);
     const targetId = item.href.replace("#", "");
@@ -121,7 +145,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-500 ${
         scrolled
           ? isLight
-            ? "py-2.5 bg-[#F4EDE0]/90 backdrop-blur-2xl border-b border-[#0F172A]/10 shadow-lg"
+            ? "py-2.5 bg-white/95 backdrop-blur-2xl border-b border-[#0F172A]/10 shadow-lg"
             : "py-2.5 bg-[#0F172A]/85 backdrop-blur-2xl border-b border-[#F1F5F9]/10 shadow-2xl"
           : "py-4 bg-transparent"
       }`}
@@ -140,7 +164,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <nav
           className={`hidden xl:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
             isLight
-              ? "bg-[#F1F5F9]/85 border-[#0B0B0C]/15 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
+              ? "bg-white/90 border-slate-200 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
               : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.16] shadow-[0_8px_32px_rgba(0,0,0,0.35)]"
           }`}
           aria-label="Primary Navigation"
@@ -179,7 +203,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Light/Dark Theme Toggle Circle + Menu Circle */}
         <div className="flex items-center gap-2.5">
-          {showSessionAction && <ServiceSessionAction serviceName="Codos" forceShow={skybeakError || callColleagueError} />}
+          {showSessionAction && <ServiceSessionAction serviceName="Codos" />}
+          <Suspense fallback={null}>
+            <ApiMarketplaceBalance />
+          </Suspense>
           {user && !showSessionAction && <span className="hidden sm:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
           <SignOutButton className={isLight ? "border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
           {/* Theme Toggle Button (Sun / Moon) */}
@@ -188,7 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             title={
               isLight
                 ? "Switch to Dark Theme (#0F172A)"
-                : "Switch to Light Cream Theme (#F4EDE0)"
+                : "Switch to light theme"
             }
             className={`w-9 h-9 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
               isLight
@@ -208,7 +235,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => setDrawerOpen(!drawerOpen)}
             title="Console Quick Menu"
-            className={`w-9 h-9 rounded-full backdrop-blur-xl border flex flex-col items-center justify-center gap-1.5 shadow-lg transition-all duration-300 hover:scale-105 cursor-pointer ${
+            aria-expanded={drawerOpen}
+            className={`w-9 h-9 rounded-full backdrop-blur-xl border flex xl:hidden flex-col items-center justify-center gap-1.5 shadow-lg transition-all duration-300 hover:scale-105 cursor-pointer ${
               isLight
                 ? "bg-[#14213D] border-[#14213D] !text-[#FFFFFF] hover:bg-[#0B0B0C]"
                 : "bg-[#0F172A]/65 border-[#F1F5F9]/25 text-[#F1F5F9] hover:border-[#14B8A6]"
@@ -230,7 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Quick Console Drawer */}
       {drawerOpen && (
         <div
-          className={`max-w-md ml-auto mr-6 sm:mr-12 mt-3 rounded-3xl backdrop-blur-2xl border p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-3 duration-200 ${
+          className={`xl:hidden max-w-md ml-auto mr-6 sm:mr-12 mt-3 rounded-3xl backdrop-blur-2xl border p-5 shadow-2xl space-y-4 animate-in fade-in slide-in-from-top-3 duration-200 ${
             isLight
               ? "bg-[#F1F5F9]/95 border-[#0B0B0C]/15 text-[#0B0B0C]"
               : "bg-[#0F172A]/95 border-[#F1F5F9]/20 text-[#F1F5F9]"
@@ -239,14 +267,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center justify-between border-b border-[#F1F5F9]/10 pb-3">
             <span className="text-xs font-bold uppercase tracking-wider text-[#F1F5F9]/70">
               Codos Console Quick Access
-            </span>
-            <span className="text-[11px] font-mono text-[#14B8A6] flex items-center gap-1">
-              <span
-                className={`w-1.5 h-1.5 rounded-full animate-ping ${
-                  isLight ? "bg-[#14213D]" : "bg-[#14B8A6]"
-                }`}
-              />
-              Both Services Online
             </span>
           </div>
 

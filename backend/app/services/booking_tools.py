@@ -7,8 +7,8 @@ connected it; otherwise availability falls back to the tenant's own `cc_appointm
 
 import logging
 import re
-import time
-from datetime import date, datetime, timedelta
+import uuid
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
@@ -225,6 +225,16 @@ async def check_availability(
     }
 
 
+async def lock_schedule(db, tenant):
+    await db.scalar(select(CcTenant.id).where(CcTenant.id == tenant.id).with_for_update())
+
+
+def within_hours(start, end, hours):
+    if not hours or start.date() != end.date() or end <= start:
+        return False
+    return hours[:2] <= (start.hour, start.minute) and (end.hour, end.minute) <= hours[2:]
+
+
 async def book_appointment(
     db: AsyncSession, tenant: CcTenant, args: dict[str, Any], call_customer: dict[str, Any]
 ) -> dict[str, Any]:
@@ -264,6 +274,10 @@ async def book_appointment(
     duration = svc.duration_minutes if svc else 30
     end = start + timedelta(minutes=duration)
 
+    if not within_hours(start, end, hours):
+        return {"success": False, "message": "Choose a slot within opening hours."}
+    await lock_schedule(db, tenant)
+
     # Double-booking guard (local DB + Google when connected)
     day_start = start.replace(hour=0, minute=0)
     local = await _local_busy(db, tenant, tz, day_start, day_start + timedelta(days=1))
@@ -272,9 +286,11 @@ async def book_appointment(
 
     integ = await gcal.get_integration(db, tenant.id) if gcal.is_configured() else None
     gcal_id = None
+    if tenant.google_calendar_connected and not integ:
+        return {"success": False, "message": "Calendar unavailable. Please retry later."}
     if integ:
         try:
-            busy = await gcal.get_busy(tenant.id, integ, day_start, day_start + timedelta(days=1), tz)
+            busy = await gcal.get_busy(tenant.id, integ, day_start, day_start + timedelta(days=1), tz, fresh=True)
             if gcal.overlaps(busy, start, end):
                 return {"success": False, "message": "That slot is no longer free. Call check_calendar_availability again."}
             gcal_id = await gcal.insert_event(
@@ -286,11 +302,12 @@ async def book_appointment(
                 end,
                 tenant.timezone,
             )
-        except Exception as e:  # non-fatal, DB booking still succeeds
-            logger.warning("Google event insert failed for %s: %s", tenant.id, e)
+        except Exception:
+            logger.warning("Google event insert failed for %s", tenant.id)
+            return {"success": False, "message": "Calendar unavailable. Booking is unconfirmed."}
 
     appt = CcAppointment(
-        id=f"apt_{int(time.time() * 1000)}",
+        id=f"apt_{uuid.uuid4().hex}",
         tenant_id=tenant.id,
         client_name=str(name),
         client_phone=str(phone),
@@ -298,6 +315,10 @@ async def book_appointment(
         staff_member=str(args.get("staffMember") or (svc.staff_member if svc else None) or "Available Specialist"),
         date_time=f"{start.strftime('%A, %d %B %Y')}, {_fmt_slot(start)}",
         starts_at=start.replace(tzinfo=None),
+        starts_utc=start.astimezone(timezone.utc).replace(tzinfo=None),
+        sms_consent_at=datetime.utcnow() if args.get("smsConsent") is True else None,
+        confirmation_state="pending" if args.get("smsConsent") is True else None,
+        reminder_state="pending" if args.get("smsConsent") is True and start > now + timedelta(days=1) else None,
         duration_minutes=duration,
         price=float(svc.price) if svc else 0,
         status="confirmed",
@@ -325,7 +346,7 @@ async def cancel_appointment(
 
     res = await db.execute(
         select(CcAppointment)
-        .where(CcAppointment.tenant_id == tenant.id, CcAppointment.status == "confirmed")
+        .where(CcAppointment.tenant_id == tenant.id, CcAppointment.status.in_(["confirmed", "rescheduled"]))
         .order_by(CcAppointment.starts_at.asc().nulls_last())
     )
     match = next(
@@ -344,13 +365,55 @@ async def cancel_appointment(
     if not args.get("commit", True):
         return {"success": True, "message": "Appointment found. Confirm with the caller before cancelling.", "appointment": details}
 
-    if match.gcal_event_id and gcal.is_configured():
+    if match.gcal_event_id:
+        if not gcal.is_configured():
+            return {"success": False, "message": "Reconnect the calendar before cancelling."}
         integ = await gcal.get_integration(db, tenant.id)
         if integ:
             try:
                 await gcal.delete_event(tenant.id, integ, match.gcal_event_id)
-            except Exception as e:
-                logger.warning("Google event delete failed: %s", e)
+            except Exception:
+                return {"success": False, "message": "Calendar cancellation failed."}
+        else:
+            return {"success": False, "message": "Reconnect the calendar before cancelling."}
     match.status = "cancelled"
     await db.commit()
     return {"success": True, "message": "Appointment cancelled.", "appointment": details}
+
+async def sync_linked_booking(db, tenant, appointment):
+    """Import a linked event without treating an unavailable calendar as cancellation."""
+    if not appointment.gcal_event_id or appointment.status == "cancelled":
+        return
+    integration = await gcal.get_integration(db, tenant.id)
+    if not integration:
+        raise RuntimeError("Reconnect the calendar")
+    await lock_schedule(db, tenant)
+    await db.refresh(appointment)
+    if appointment.status == "cancelled":
+        return
+    event = await gcal.read_linked_event(tenant.id, integration, appointment.gcal_event_id)
+    if event.get("status") == "cancelled":
+        appointment.status = "cancelled"
+    else:
+        tz = tenant_tz(tenant)
+        start = datetime.fromisoformat(event["start"]["dateTime"].replace("Z", "+00:00")).astimezone(tz)
+        end = datetime.fromisoformat(event["end"]["dateTime"].replace("Z", "+00:00")).astimezone(tz)
+        local = start.replace(tzinfo=None)
+        duration = int((end - start).total_seconds() / 60)
+        if duration <= 0:
+            raise ValueError("Invalid event duration")
+        if local != appointment.starts_at or duration != appointment.duration_minutes:
+            others = await db.scalars(select(CcAppointment).where(
+                CcAppointment.tenant_id == tenant.id, CcAppointment.id != appointment.id,
+                CcAppointment.status != "cancelled", CcAppointment.starts_at < end.replace(tzinfo=None)))
+            if any(a.starts_at + timedelta(minutes=a.duration_minutes or 30) > local for a in others):
+                raise ValueError("Calendar change conflicts with a booking")
+            appointment.starts_at = local
+            appointment.starts_utc = start.astimezone(timezone.utc).replace(tzinfo=None)
+            appointment.duration_minutes = duration
+            appointment.date_time = start.strftime("%A, %d %B %Y, %I:%M %p")
+            appointment.status = "rescheduled"
+            if appointment.sms_consent_at:
+                appointment.confirmation_state = "pending"
+                appointment.reminder_state = "pending" if start > now_in(tenant) + timedelta(days=1) else None
+    await db.commit()

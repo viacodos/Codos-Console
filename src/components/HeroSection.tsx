@@ -96,82 +96,46 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
       style={{ perspective: "1400px" }}
-      className={`relative min-h-dvh lg:h-dvh w-full flex flex-col justify-between pt-16 sm:pt-20 pb-5 sm:pb-6 overflow-hidden select-none transition-colors duration-500 ${
-        isLightTheme ? "bg-[#F4EDE0]" : "bg-[#0F172A]"
+      className={`landing-hero relative min-h-dvh lg:h-dvh w-full flex flex-col justify-between pt-16 sm:pt-20 pb-5 sm:pb-6 overflow-hidden select-none transition-colors duration-500 ${
+        isLightTheme ? "bg-[#f8fafc]" : "bg-[#0F172A]"
       }`}
     >
-      {/* =====================================================================
-          LAYER 1: 3D PARALLAX ATMOSPHERIC GLOW ORBS
-          Dark Theme: #0F172A Primary + #14B8A6 Secondary + #F1F5F9
-          Light Theme: #F4EDE0 Cream Primary + #14B8A6 Secondary + #F1F5F9
-         ===================================================================== */}
+      {/* Dark theme parallax and fluted glass */}
       <div
-        className="absolute inset-0 pointer-events-none transition-transform duration-500 ease-out"
+        className="hero-effect absolute inset-0 pointer-events-none transition-transform duration-500 ease-out"
         style={{
           transform: `translate3d(${mouse.x * -26}px, ${
             mouse.y * -22 + scrollY * 0.15
           }px, -80px) scale(1.08)`,
         }}
       >
-        {/* Ambient Primary Base */}
         <div
-          className={`absolute inset-0 transition-colors duration-500 ${
-            isLightTheme
-              ? "bg-gradient-to-br from-[#F4EDE0] via-[#EFE6D5] to-[#F4EDE0]"
-              : "bg-gradient-to-br from-[#090E1A] via-[#0F172A] to-[#0B1120]"
-          }`}
+          className={`absolute inset-0 transition-colors duration-500 bg-gradient-to-br from-[#090E1A] via-[#0F172A] to-[#0B1120]`}
         />
-
-        {/* Center-right glow behind the fluted glass: Rich Navy (#14213D) in Light Theme, Teal (#14B8A6) in Dark Theme */}
         <div
           className="absolute top-[10%] left-[32%] w-[600px] h-[600px] rounded-full opacity-95 blur-[95px]"
           style={{
-            background: isLightTheme
-              ? "radial-gradient(circle, #14213D 0%, rgba(20,33,61,0.88) 40%, rgba(20,33,61,0.45) 68%, transparent 100%)"
-              : "radial-gradient(circle, #14B8A6 0%, rgba(20,184,166,0.65) 38%, rgba(13,148,136,0.25) 68%, transparent 100%)",
+            background: "radial-gradient(circle, #14B8A6 0%, rgba(20,184,166,0.65) 38%, rgba(13,148,136,0.25) 68%, transparent 100%)",
           }}
         />
-
-        {/* Core glow */}
         <div
           className="absolute top-[22%] left-[42%] w-[380px] h-[380px] rounded-full opacity-85 blur-[80px]"
           style={{
-            background: isLightTheme
-              ? "radial-gradient(circle, #14213D 0%, rgba(20,33,61,0.75) 55%, transparent 100%)"
-              : "radial-gradient(circle, #F1F5F9 0%, rgba(20,184,166,0.38) 55%, transparent 100%)",
+            background: "radial-gradient(circle, #F1F5F9 0%, rgba(20,184,166,0.38) 55%, transparent 100%)",
           }}
         />
-
-        {/* Left highlight */}
         <div
           className="absolute -top-[10%] left-[4%] w-[480px] h-[600px] rounded-full opacity-45 blur-[105px]"
           style={{
-            background: isLightTheme
-              ? "radial-gradient(ellipse, #F1F5F9 0%, #F4EDE0 65%, transparent 100%)"
-              : "radial-gradient(ellipse, rgba(241,245,249,0.28) 0%, #0F172A 65%, transparent 100%)",
+            background: "radial-gradient(ellipse, rgba(241,245,249,0.28) 0%, #0F172A 65%, transparent 100%)",
           }}
         />
       </div>
-
-      {/* =====================================================================
-          LAYER 2: VERTICAL FLUTED / REEDED GLASS COLUMNS (PARALLAX MIDGROUND)
-         ===================================================================== */}
       <div
-        className="absolute inset-0 pointer-events-none transition-transform duration-300 ease-out"
+        className="hero-effect absolute inset-0 pointer-events-none transition-transform duration-300 ease-out"
         style={{
           transform: `translate3d(${mouse.x * 8}px, ${scrollY * 0.05}px, 0px)`,
-          backgroundImage: isLightTheme
-            ? `
-            repeating-linear-gradient(
-              90deg,
-              rgba(241, 245, 249, 0.24) 0px,
-              rgba(244, 237, 224, 0.08) 3px,
-              rgba(20, 33, 61, 0.14) 7px,
-              rgba(244, 237, 224, 0.1) 11px,
-              rgba(241, 245, 249, 0.24) 14px
-            )
-          `
-            : `
+          backgroundImage: `
             repeating-linear-gradient(
               90deg,
               rgba(241, 245, 249, 0.055) 0px,
@@ -183,26 +147,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
           `,
         }}
       />
-
-      {/* Subtle bottom vignette for crisp text legibility */}
       <div
-        className={`absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t pointer-events-none ${
-          isLightTheme
-            ? "from-[#F4EDE0]/95 via-[#F4EDE0]/40 to-transparent"
-            : "from-[#0F172A]/95 via-[#0F172A]/40 to-transparent"
-        }`}
+        className={`hero-effect absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t pointer-events-none from-[#0F172A]/95 via-[#0F172A]/40 to-transparent`}
       />
 
       {/* =====================================================================
           MAIN FULL-SCREEN STAGE (UPPER-RIGHT 3D CARD + LOWER HEADLINE & CTAs)
          ===================================================================== */}
-      <div className="relative z-20 flex-1 w-full px-6 sm:px-10 lg:px-12 flex flex-col justify-end pb-3 sm:pb-4">
+      <div className="hero-stage relative z-20 flex-1 w-full px-6 sm:px-10 lg:px-12 flex flex-col justify-end pb-3 sm:pb-4">
         {/* UPPER-RIGHT FLOATING 3D PARALLAX FROSTED GLASS CARD */}
         <ScrollCloudReveal
           direction="right"
           delayMs={40}
           immediateOnMount={true}
-          className="w-full flex justify-end lg:absolute lg:top-1 lg:right-12 lg:w-auto mb-3 lg:mb-0"
+          className="hero-preview w-full flex justify-end lg:absolute lg:top-1 lg:right-12 lg:w-auto mb-3 lg:mb-0"
         >
           <div
             style={{
@@ -215,7 +173,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
             }}
             className={`w-full sm:w-[395px] max-w-full rounded-[24px] backdrop-blur-2xl border p-4 transition-transform duration-200 ease-out ${
               isLightTheme
-                ? "bg-[#F1F5F9]/80 border-[#0F172A]/[0.14] shadow-[0_24px_60px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.8)]"
+                ? "bg-white/95 border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.12),inset_0_1px_1px_rgba(255,255,255,0.8)]"
                 : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.18] shadow-[0_28px_70px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(241,245,249,0.22)]"
             }`}
           >
@@ -226,7 +184,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
                 background: `radial-gradient(circle at ${
                   50 + mouse.x * 40
                 }% ${50 + mouse.y * 40}%, ${
-                  isLightTheme ? "rgba(20,33,61,0.16)" : "rgba(20,184,166,0.18)"
+                  isLightTheme ? "rgba(255,255,255,0.16)" : "rgba(20,184,166,0.18)"
                 }, transparent 60%)`,
               }}
             />
@@ -257,7 +215,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
               style={{ transform: "translateZ(26px)" }}
               className={`rounded-xl border px-4 py-3 mb-2.5 transition-all duration-300 cursor-pointer shadow-sm group ${
                 isLightTheme
-                  ? "bg-[#F4EDE0]/75 hover:bg-[#F4EDE0] border-[#0B0B0C]/10"
+                  ? "bg-slate-50 hover:bg-teal-50 border-slate-200"
                   : "bg-[#F1F5F9]/[0.07] hover:bg-[#F1F5F9]/[0.12] border-[#F1F5F9]/[0.14]"
               }`}
             >
@@ -298,7 +256,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
               style={{ transform: "translateZ(26px)" }}
               className={`rounded-xl border px-4 py-3 mb-3 transition-all duration-300 cursor-pointer shadow-sm group ${
                 isLightTheme
-                  ? "bg-[#F4EDE0]/75 hover:bg-[#F4EDE0] border-[#0B0B0C]/10"
+                  ? "bg-slate-50 hover:bg-teal-50 border-slate-200"
                   : "bg-[#F1F5F9]/[0.07] hover:bg-[#F1F5F9]/[0.12] border-[#F1F5F9]/[0.14]"
               }`}
             >
@@ -371,7 +329,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
           <h1
             className={`text-4xl sm:text-5xl md:text-6xl lg:text-[58px] xl:text-[64px] font-normal tracking-[-0.03em] text-[#F1F5F9] leading-[1.02] max-w-3xl ${
               isLightTheme
-                ? "drop-shadow-[0_4px_16px_rgba(11,11,12,0.08)]"
+                ? "drop-shadow-none"
                 : "drop-shadow-[0_8px_28px_rgba(0,0,0,0.35)]"
             }`}
           >
@@ -381,7 +339,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
           </h1>
 
           {/* Subcopy Row + Right-Aligned CTA Buttons */}
-          <div className="mt-3 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="hero-actions mt-3 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <p className="text-xs sm:text-sm text-[#F1F5F9]/85 max-w-lg leading-relaxed font-normal">
               Call Colleague and Sky Beak LLM unified in one enterprise
               console. No fragmented logins, no separate bills, just the master key under your account.
@@ -393,7 +351,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenDashboard }) => 
                 onClick={onOpenDashboard}
                 className={`codos-cta-btn inline-flex items-center gap-2 px-6 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold transition-all duration-300 hover:-translate-y-0.5 active:translate-y-0 cursor-pointer ${
                   isLightTheme
-                    ? "bg-[#14213D] hover:bg-[#0B0B0C] !text-[#FFFFFF] shadow-[0_10px_30px_rgba(20,33,61,0.32)]"
+                    ? "bg-[#14213D] hover:bg-[#0B0B0C] !text-[#FFFFFF] shadow-[0_10px_30px_rgba(20,33,61,0.16)]"
                     : "bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] shadow-[0_10px_30px_rgba(20,184,166,0.45)] hover:shadow-[0_14px_36px_rgba(20,184,166,0.65)]"
                 }`}
               >

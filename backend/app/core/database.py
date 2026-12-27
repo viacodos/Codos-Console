@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 import asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
@@ -63,6 +64,53 @@ class Base(DeclarativeBase):
     pass
 
 
+_ANALYTICS_SCHEMA_STATEMENTS = (
+    """
+    ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS verified_email VARCHAR(320)
+    """,
+    """
+    ALTER TABLE cc_call_logs
+        ADD COLUMN IF NOT EXISTS direction VARCHAR(16),
+        ADD COLUMN IF NOT EXISTS started_at TIMESTAMP WITHOUT TIME ZONE,
+        ADD COLUMN IF NOT EXISTS answered_at TIMESTAMP WITHOUT TIME ZONE,
+        ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP WITHOUT TIME ZONE,
+        ADD COLUMN IF NOT EXISTS end_reason VARCHAR(80),
+        ADD COLUMN IF NOT EXISTS transfer_attempted BOOLEAN,
+        ADD COLUMN IF NOT EXISTS transfer_completed BOOLEAN,
+        ADD COLUMN IF NOT EXISTS outcome_source VARCHAR(32)
+    """,
+    "ALTER TABLE usage_logs ADD COLUMN IF NOT EXISTS request_id VARCHAR(64)",
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_logs_request_id
+        ON usage_logs (request_id) WHERE request_id IS NOT NULL
+    """,
+    "ALTER TABLE gateway_usage_logs ADD COLUMN IF NOT EXISTS request_id VARCHAR(64)",
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_gateway_usage_request_id
+        ON gateway_usage_logs (request_id) WHERE request_id IS NOT NULL
+    """,
+    "CREATE INDEX IF NOT EXISTS ix_cc_call_logs_tenant_created ON cc_call_logs (tenant_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_usage_logs_user_created ON usage_logs (user_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_gateway_usage_customer_created ON gateway_usage_logs (customer_key_id, created_at)",
+    """
+    INSERT INTO analytics_metric_coverage (metric_key, tracking_started_at, known_gaps, updated_at)
+    VALUES
+        ('voice_direction', now(), '[]'::jsonb, now()),
+        ('skybeak_failures', now(), '[]'::jsonb, now()),
+        ('gateway_rejections', now(), '[]'::jsonb, now())
+    ON CONFLICT (metric_key) DO NOTHING
+    """,
+)
+
+
+async def ensure_usage_analytics_schema(conn):
+    """Apply idempotent additive columns/indexes for existing DBs missing migrations 014/015."""
+    for statement in _ANALYTICS_SCHEMA_STATEMENTS:
+        await conn.execute(text(statement))
+
+
 async def init_db():
     """Enable pgvector extension (when available) and create all platform tables."""
     try:
@@ -76,9 +124,13 @@ async def init_db():
     import app.models.marketplace  # noqa: F401
     import app.models.call_colleague  # noqa: F401
     import app.models.user  # noqa: F401
+    import app.models.usage_notifications  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await ensure_usage_analytics_schema(conn)
+        migration = Path(__file__).resolve().parents[2] / "migrations/016_staff_invitations.sql"
+        await conn.execute(text(migration.read_text(encoding="utf-8")))
 
 
 async def get_db():

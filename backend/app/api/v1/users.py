@@ -5,12 +5,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import create_access_token, get_current_active_user, hash_password, verify_password
-from app.models.user import CallColleagueOnboardingDraft, User, UserServiceSubscription
+from app.models.user import CallColleagueOnboardingDraft, ServiceBalance, User, UserServiceSubscription, is_email_verified
+from app.services.service_balances import read_service_balances
 
 router = APIRouter(tags=["users"])
 
@@ -38,6 +39,7 @@ class CallColleagueDraftRequest(BaseModel):
 
 def user_profile(user: User) -> dict:
     return {"id": user.id, "full_name": user.full_name, "email": user.email,
+            "email_verified": is_email_verified(user),
             "country": user.country, "contact_number": user.contact_number,
             "auth_provider": user.auth_provider, "role": user.role,
             "account_status": user.account_status, "created_at": user.created_at.isoformat()}
@@ -72,6 +74,12 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     if user.account_status != "active":
         raise HTTPException(status_code=403, detail="Account suspended")
     return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": user_profile(user)}
+
+
+@router.get("/users/me/balances")
+async def my_balances(user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
+    snapshot = await read_service_balances(db, user.id)
+    return snapshot.as_simple_dict()
 
 
 @router.get("/users/me/dashboard")
@@ -138,8 +146,8 @@ async def save_call_colleague_draft(body: CallColleagueDraftRequest,
     plan = {"growth": "pro", "starter": "starter", "enterprise": "enterprise"}.get(plan_tier) if isinstance(plan_tier, str) else None
     if plan != subscription.plan:
         raise HTTPException(status_code=422, detail="Draft plan does not match the selected service plan")
-    allowed = {"businessName", "industry", "timezone", "operatingHours", "services", "departments",
-               "knowledgeFaqs", "voicePersona", "googleCalendarConnected", "calendarEmail",
+    allowed = {"businessName", "industry", "customIndustry", "timezone", "operatingHours", "services", "departments",
+               "knowledgeFaqs", "voicePersona", "llmProvider", "llmModel", "googleCalendarConnected", "calendarEmail",
                "telephonySetupType", "forwardingNumber", "selectedCarrierId", "isNumberVerified",
                "sipConfig", "planTier", "phoneCountry", "selectedPhoneNumber"}
     safe_configuration = {key: value for key, value in config.items() if key in allowed}
@@ -172,3 +180,14 @@ async def rotate_master_api_key(user: User = Depends(get_current_active_user), d
     user.master_api_key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
     await db.commit()
     return {"api_key": raw_key, "api_key_prefix": user.master_api_key_prefix}
+
+
+@router.get("/users/me/billing")
+async def my_billing(user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)):
+    rows = await db.execute(text("""
+        SELECT id, created_at, action, service, cents, units, reference, related
+        FROM ops_events
+        WHERE customer = :customer AND action IN ('invoice', 'payment', 'topup', 'refund')
+        ORDER BY created_at DESC, id DESC
+    """), {"customer": user.id})
+    return [dict(row) for row in rows.mappings()]

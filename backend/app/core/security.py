@@ -6,7 +6,7 @@ import json
 import secrets
 import time
 from cryptography.fernet import Fernet
-from fastapi import Depends, HTTPException, status
+from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
@@ -86,9 +86,15 @@ async def get_optional_active_user(
     return await get_current_active_user(credentials, db)
 
 
-def require_admin(current_user: User = Depends(get_current_active_user)) -> User:
-    if current_user.role != "admin":
+async def require_admin(request: Request, current_user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)) -> User:
+    if settings.CC_ENVIRONMENT != "development" or current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    from sqlalchemy import text
+    from app.core.operations import session
+    if await db.scalar(text("select 1 from ops_staff where user_id=:uid"), {"uid":current_user.id}):
+        staff = await session(request,db)
+        if staff["id"] != current_user.id or staff["permission"] != "owner":
+            raise HTTPException(403,"Owner access required")
     return current_user
 
 

@@ -37,3 +37,12 @@ export async function saveCallColleagueDraft(request: AuthRequest, configuration
   });
   if (!response.ok) throw await readError(response);
 }
+
+export type CallColleagueDraft = { plan: string; configuration: Record<string, unknown>; updated_at: string };
+
+export async function loadCallColleagueDraft(request: AuthRequest): Promise<CallColleagueDraft | null> {
+  const response = await request("/users/me/call-colleague-draft");
+  if (response.status === 404) return null;
+  if (!response.ok) throw await readError(response);
+  return response.json() as Promise<CallColleagueDraft>;
+}

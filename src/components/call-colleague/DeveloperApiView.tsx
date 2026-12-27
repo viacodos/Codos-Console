@@ -18,6 +18,7 @@ import {
   useAdminStore,
   useCallColleagueNavigation,
 } from "./CallColleagueContext";
+import { ccAuthFetch } from "./hooks";
 import { Card, Button, Badge, Input, Select } from "./ui";
 
 interface ColleagueApiKey {
@@ -68,6 +69,7 @@ export const DeveloperApiView: React.FC = () => {
     "voice:inbound-sip",
   ]);
   const [isMinting, setIsMinting] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
   const [justMintedKey, setJustMintedKey] = useState<{
     name: string;
     plainSecret: string;
@@ -93,7 +95,7 @@ export const DeveloperApiView: React.FC = () => {
   useEffect(() => {
     if (!isDeployedAgent || !activeTenantId) return;
     let active = true;
-    fetch(
+    ccAuthFetch(
       `${API_BASE_URL}/voice/keys?tenantId=${encodeURIComponent(activeTenantId)}`
     )
       .then((res) => (res.ok ? res.json() : null))
@@ -163,13 +165,14 @@ export const DeveloperApiView: React.FC = () => {
     e.preventDefault();
     if (!activeTenantId) return;
     setIsMinting(true);
+    setKeyError(null);
     const nextNum = apiKeys.length + 1;
     const label =
       newKeyLabel.trim() || `${activeBusinessName} Voice Key #${nextNum}`;
     const agentLabel = `${activeBusinessName} (${activePersonaName})`;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/voice/keys`, {
+      const res = await ccAuthFetch(`${API_BASE_URL}/voice/keys`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -195,15 +198,23 @@ export const DeveloperApiView: React.FC = () => {
         });
         setTestApiKey(data.plainSecret);
         handleCopyText(data.key.id, data.plainSecret);
+      } else {
+        const err = (await res.json().catch(() => ({}))) as {
+          detail?: string;
+        };
+        setKeyError(err.detail || `Failed to mint Voice API key (${res.status}).`);
       }
+    } catch {
+      setKeyError("Network error while minting Voice API key.");
     } finally {
       setIsMinting(false);
     }
   };
 
   const handleRevokeKey = async (id: string) => {
+    if (!window.confirm("Revoke this API key? Applications using it will lose access immediately.")) return;
     setApiKeys((prev) => prev.filter((k) => k.id !== id));
-    fetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
+    ccAuthFetch(`${API_BASE_URL}/voice/keys?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     }).catch(() => {});
   };
@@ -349,6 +360,16 @@ dispatch = httpx.post(
               <Plus className="w-4 h-4" /> Mint Voice API Key
             </Button>
           </div>
+
+          {keyError && (
+            <div
+              role="alert"
+              className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{keyError}</span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-[11px] font-semibold text-slate-400 mr-1">

@@ -87,11 +87,29 @@ SUPPORTED_VAPI_LLM_MODELS: set[tuple[str, str]] = {
     ("groq", "llama-3.1-8b-instant"),
 }
 
+PREMIUM_VAPI_LLM_MODELS: set[tuple[str, str]] = {
+    ("openai", "gpt-4o"),
+    ("anthropic", "claude-3-5-sonnet-20241022"),
+    ("google", "gemini-1.5-pro"),
+}
+
+
+def is_llm_model_allowed_for_plan(
+    provider: str, model: str, plan_tier: Optional[str]
+) -> bool:
+    pair = (provider.strip().lower(), model.strip())
+    tier = (plan_tier or "growth").strip().lower()
+    if pair in PREMIUM_VAPI_LLM_MODELS and tier == "starter":
+        return False
+    return True
+
 
 def resolve_vapi_llm_model(payload: dict[str, Any]) -> tuple[str, str]:
     provider = str(payload.get("llmProvider") or "openai").strip().lower()
     model = str(payload.get("llmModel") or "gpt-4o-mini").strip()
-    if (provider, model) in SUPPORTED_VAPI_LLM_MODELS:
+    if (provider, model) in SUPPORTED_VAPI_LLM_MODELS and is_llm_model_allowed_for_plan(
+        provider, model, payload.get("planTier")
+    ):
         return provider, model
     return "openai", "gpt-4o-mini"
 
@@ -170,7 +188,7 @@ Business Timezone: {timezone}.
 2. Only quote exact prices, durations, and specialist names listed above.
 3. Never book an appointment on a day marked CLOSED or outside operating hours.
 4. Before booking, always run "check_calendar_availability" first to verify open slots.
-5. Once the caller picks an available time, collect their full name and phone number, then call "book_appointment".
+5. Once the caller picks an available time, collect their full name and phone number, ask for permission to text a confirmation and reminder, then call "book_appointment". Set smsConsent only for an explicit yes.
 6. If a caller matches any Call Transfer condition above, or presses/says a configured DTMF keypad digit (e.g. "1", "2", "DTMF: 1"), inform them politely and invoke the "transferCall" tool to that destination immediately.
 7. To cancel, call "cancel_appointment" with commit=false, read the details back, and only call it again with commit=true after the caller confirms.
 8. If a tool returns success=false, follow its message; never claim a booking succeeded unless success=true."""
@@ -186,7 +204,7 @@ Business Timezone: {timezone}.
 
 
 def _phones_collide(phone_a: Optional[str], phone_b: Optional[str]) -> bool:
-    """Returns True if two phone strings refer to the same line (防止 call-forwarding loops)."""
+    """Returns True if two phone strings refer to the same line (prevents call-forwarding loops)."""
     digits_a = re.sub(r"\D", "", phone_a or "")
     digits_b = re.sub(r"\D", "", phone_b or "")
     if len(digits_a) < 7 or len(digits_b) < 7:
@@ -359,6 +377,7 @@ def build_vapi_assistant_dto(
                     "properties": {
                         "clientName": {"type": "string", "description": "Caller full name."},
                         "clientPhone": {"type": "string", "description": "Caller callback phone number."},
+                        "smsConsent": {"type": "boolean", "description": "True only with explicit SMS consent."},
                         "serviceName": service_schema,
                         "dateTime": {"type": "string", "description": "Confirmed date and time, e.g. '2026-11-20 2:00 PM' or 'Friday 2:00 PM'."},
                         "staffMember": {"type": "string", "description": "Assigned staff member or specialist."},
@@ -429,6 +448,7 @@ def build_vapi_assistant_dto(
             "tools": tools,
         },
         "voice": map_persona_to_vapi_voice(persona.get("id", "v-sophia")),
+        "artifactPlan": {"recordingEnabled": settings.CC_RECORDING_ENABLED},
         "metadata": {
             "industry": resolved_industry,
             "timezone": timezone,
@@ -459,15 +479,20 @@ async def create_vapi_assistant(dto: dict[str, Any]) -> dict[str, Any]:
     if not settings.VAPI_PRIVATE_API_KEY:
         raise ValueError("VAPI_PRIVATE_API_KEY is missing in backend/.env")
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        res = await client.post(
-            f"{VAPI_BASE_URL}/assistant",
-            headers={
-                "Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}",
-                "Content-Type": "application/json",
-            },
-            json=dto,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            res = await client.post(
+                f"{VAPI_BASE_URL}/assistant",
+                headers={
+                    "Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+                json=dto,
+            )
+    except httpx.RequestError as exc:
+        raise RuntimeError(
+            f"Could not reach Vapi API (check internet/DNS connection): {exc}"
+        ) from exc
     if res.status_code >= 400:
         raise RuntimeError(f"Vapi assistant creation failed ({res.status_code}): {res.text}")
     return res.json()
@@ -512,18 +537,87 @@ async def delete_vapi_assistant(assistant_id: str) -> None:
         )
 
 
+def _is_public_https_url(url: Optional[str]) -> bool:
+    """Returns True when URL is public HTTPS (not localhost/loopback), usable as a Vapi phone server URL."""
+    if not url:
+        return False
+    lower = url.strip().lower()
+    if not lower.startswith("https://"):
+        return False
+    return "localhost" not in lower and "127.0.0.1" not in lower
+
+
+def _build_server_block(server_url: str) -> dict[str, str]:
+    block: dict[str, str] = {"url": server_url}
+    if settings.VAPI_WEBHOOK_SECRET:
+        block["secret"] = settings.VAPI_WEBHOOK_SECRET
+    return block
+
+
+async def set_vapi_phone_number_route(
+    phone_number_id: Optional[str],
+    assistant_id: Optional[str],
+    server_url: Optional[str] = None,
+) -> bool:
+    """Updates Vapi inbound phone routing (credit-gated server route, static assistant, or paused)."""
+    if not settings.VAPI_PRIVATE_API_KEY or not phone_number_id:
+        return False
+
+    headers = {
+        "Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    public_server_url: Optional[str] = (
+        server_url if (server_url and _is_public_https_url(server_url)) else None
+    )
+
+    if assistant_id is None:
+        patch_body: dict[str, Any] = {"assistantId": None}
+        if public_server_url is not None:
+            patch_body["server"] = _build_server_block(public_server_url)
+    elif public_server_url is not None:
+        patch_body = {
+            "assistantId": None,
+            "server": _build_server_block(public_server_url),
+        }
+    else:
+        patch_body = {"assistantId": assistant_id}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            res = await client.patch(
+                f"{VAPI_BASE_URL}/phone-number/{phone_number_id}",
+                headers=headers,
+                json=patch_body,
+            )
+        if res.status_code < 400:
+            return True
+        logger.warning(
+            "Vapi phone route update failed (%s): %s",
+            res.status_code,
+            res.text[:300],
+        )
+    except Exception as exc:
+        logger.warning("Vapi phone route update error: %s", exc)
+    return False
+
+
 async def bind_vapi_phone_number(
     assistant_id: str,
     business_name: str,
     phone_number: Optional[str] = None,
     twilio_sid: Optional[str] = None,
     twilio_token: Optional[str] = None,
+    server_url: Optional[str] = None,
 ) -> Optional[dict[str, Any]]:
     """Bind an inbound phone number to the given Vapi assistant.
 
     Uses Twilio BYO/purchased number when Twilio credentials and number are
     present; otherwise reuses an existing Vapi phone number on the account
-    (free tier allows 1) or creates a free Vapi number.
+    (free tier allows 1) or creates a free Vapi number. When server_url is a
+    public HTTPS endpoint, configures dynamic assistant-request routing so
+    every call checks monthly credit limits before answering.
     """
     if not settings.VAPI_PRIVATE_API_KEY:
         return None
@@ -533,9 +627,18 @@ async def bind_vapi_phone_number(
         "Content-Type": "application/json",
     }
 
+    public_server_url: Optional[str] = (
+        server_url if (server_url and _is_public_https_url(server_url)) else None
+    )
+    route_fields: dict[str, Any] = (
+        {"server": _build_server_block(public_server_url)}
+        if public_server_url is not None
+        else {"assistantId": assistant_id}
+    )
+
     sid = twilio_sid or settings.TWILIO_ACCOUNT_SID
     token = twilio_token or settings.TWILIO_AUTH_TOKEN
-    num = phone_number or settings.TWILIO_PHONE_NUMBER
+    num = phone_number or (None if settings.cc_live else settings.TWILIO_PHONE_NUMBER)
 
     if sid and token and num:
         try:
@@ -548,8 +651,8 @@ async def bind_vapi_phone_number(
                         "number": num,
                         "twilioAccountSid": sid,
                         "twilioAuthToken": token,
-                        "assistantId": assistant_id,
                         "name": f"{business_name} Inbound Line"[:40],
+                        **route_fields,
                     },
                 )
             if res.status_code < 400:
@@ -561,40 +664,16 @@ async def bind_vapi_phone_number(
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
-            list_res = await client.get(
-                f"{VAPI_BASE_URL}/phone-number",
-                headers={"Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}"},
-            )
-            if list_res.status_code < 400:
-                existing = list_res.json()
-                if isinstance(existing, list) and len(existing) > 0:
-                    first_num = existing[0]
-                    phone_id = first_num.get("id")
-                    if phone_id:
-                        patch_res = await client.patch(
-                            f"{VAPI_BASE_URL}/phone-number/{phone_id}",
-                            headers=headers,
-                            json={
-                                "assistantId": assistant_id,
-                                "name": f"{business_name} Line"[:40],
-                            },
-                        )
-                        if patch_res.status_code < 400:
-                            return patch_res.json()
-                        logger.warning(
-                            "Vapi phone number rebind failed (%s): %s",
-                            patch_res.status_code,
-                            patch_res.text[:300],
-                        )
-                    return first_num
-
+            # Existing account numbers can belong to other customers.
+            if phone_number:
+                return None
             create_res = await client.post(
                 f"{VAPI_BASE_URL}/phone-number",
                 headers=headers,
                 json={
                     "provider": "vapi",
-                    "assistantId": assistant_id,
                     "name": f"{business_name} Line"[:40],
+                    **route_fields,
                 },
             )
             if create_res.status_code < 400:
@@ -609,8 +688,12 @@ async def bind_vapi_phone_number(
     return None
 
 
-async def fetch_vapi_calls(assistant_id: str, limit: int = 20) -> list[dict[str, Any]]:
-    """Fetch recent calls for a Vapi assistant via Vapi REST API."""
+async def fetch_vapi_calls(
+    assistant_id: str,
+    limit: int = 100,
+    created_at_ge: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Fetch calls for a specific Vapi assistant via Vapi REST API."""
     if (
         not settings.VAPI_PRIVATE_API_KEY
         or not assistant_id
@@ -619,20 +702,27 @@ async def fetch_vapi_calls(assistant_id: str, limit: int = 20) -> list[dict[str,
     ):
         return []
 
+    params: dict[str, Any] = {"assistantId": assistant_id, "limit": limit}
+    if created_at_ge:
+        params["createdAtGe"] = created_at_ge
+
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             res = await client.get(
                 f"{VAPI_BASE_URL}/call",
-                params={"assistantId": assistant_id, "limit": limit},
+                params=params,
                 headers={"Authorization": f"Bearer {settings.VAPI_PRIVATE_API_KEY}"},
             )
         if res.status_code < 400:
             data = res.json()
             if isinstance(data, list):
                 return data
-    except Exception as exc:
-        logger.warning("Vapi call fetch error for %s: %s", assistant_id, exc)
-    return []
+        res.raise_for_status()
+        raise RuntimeError("Unexpected Vapi call history response")
+    except Exception:
+        logger.warning("Vapi call fetch error for %s", assistant_id)
+        raise
+
 
 
 async def dispatch_vapi_outbound_call(
@@ -641,6 +731,7 @@ async def dispatch_vapi_outbound_call(
     customer_number: str,
     customer_name: Optional[str] = None,
     first_message_override: Optional[str] = None,
+    max_duration_seconds: Optional[int] = None,
 ) -> dict[str, Any]:
     """Triggers an outbound AI voice call through Vapi for a deployed assistant."""
     if (
@@ -663,10 +754,15 @@ async def dispatch_vapi_outbound_call(
     }
     if customer_name and customer_name.strip():
         body["customer"]["name"] = customer_name.strip()[:120]
+
+    overrides: dict[str, Any] = {}
     if first_message_override and first_message_override.strip():
-        body["assistantOverrides"] = {
-            "firstMessage": first_message_override.strip()[:400]
-        }
+        overrides["firstMessage"] = first_message_override.strip()[:400]
+    if max_duration_seconds is not None:
+        overrides["maxDurationSeconds"] = max(30, int(max_duration_seconds))
+        overrides["silenceTimeoutSeconds"] = settings.VAPI_SILENCE_TIMEOUT_SECONDS
+    if overrides:
+        body["assistantOverrides"] = overrides
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         res = await client.post(
@@ -693,6 +789,8 @@ async def dispatch_vapi_outbound_call(
 
 async def seed_call_colleague_defaults(db: AsyncSession) -> None:
     """Seeds default Luxe Hair & Color Lounge workspace rows if cc_operating_hours is empty."""
+    if settings.cc_live:
+        return
     existing_hours = await db.execute(select(CcOperatingHour).limit(1))
     if existing_hours.scalar_one_or_none():
         return
@@ -716,7 +814,7 @@ async def seed_call_colleague_defaults(db: AsyncSession) -> None:
                 "name": "Sophia",
                 "gender": "Female",
                 "accent": "American",
-                "tone": "Friendly & Warm — Ideal for Salons, Spas & Hospitality",
+                "tone": "Friendly & Warm â€” Ideal for Salons, Spas & Hospitality",
                 "previewText": "Hi! Thank you for calling Luxe Hair & Color Lounge. This is Sophia, how can I brighten your day?",
             },
             vapi_assistant_id="ag_demo_luxe_salon",
@@ -858,7 +956,7 @@ async def seed_call_colleague_defaults(db: AsyncSession) -> None:
                     masked_secret="API**********",
                     scopes=["voice:inbound-sip", "voice:vapi-assistant", "calendar:google-sync"],
                     webhook_url="https://api.viacodos.com/v1/webhooks/call-colleague",
-                    created_label="Active • Auto-Provisioned",
+                    created_label="Active â€¢ Auto-Provisioned",
                 ),
                 CcVoiceApiKey(
                     id="cc-key-2",

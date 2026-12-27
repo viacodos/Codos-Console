@@ -348,7 +348,7 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <ServiceSessionAction serviceName="SkyBeak" serviceType="skybeak" />
+          <ServiceSessionAction serviceName="SkyBeak" />
           <Btn size="sm" variant={screen.name === "home" ? "primary" : "secondary"} onClick={() => go(HOME)}>
             <Bot className="w-3.5 h-3.5" /> My models
           </Btn>

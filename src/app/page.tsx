@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/context/AuthContext";
 import { Navbar } from "@/components/Navbar";
 import { HeroSection } from "@/components/HeroSection";
 import { ServicesSection } from "@/components/ServicesSection";
@@ -14,10 +16,16 @@ import {
 } from "@/components/ScrollCloudReveal";
 
 export default function Home() {
+  const router = useRouter();
+  const { user } = useAuth();
   const [view, setView] = useState<"landing" | "dashboard">("landing");
   const [initialTab, setInitialTab] = useState<"overview" | "voice" | "llm">("overview");
 
   const handleOpenDashboard = (tab: "overview" | "voice" | "llm" = "overview") => {
+    if (user) {
+      router.push(tab === "overview" ? "/console" : `/console#${tab}`);
+      return;
+    }
     setInitialTab(tab);
     setView("dashboard");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -38,7 +46,7 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#14B8A6] selection:text-[#0F172A] relative">
+    <div className="landing-home min-h-screen bg-[#0F172A] text-[#F1F5F9] flex flex-col selection:bg-[#14B8A6] selection:text-[#0F172A] relative">
       {/* Scroll Progress Bar, Drifting Cloud Mist & Section Navigator Dots */}
       <LandingScrollProgressAndClouds />
 

@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
+from typing import Literal, Optional
+from pydantic import model_validator
 
 
 class Settings(BaseSettings):
@@ -14,8 +15,9 @@ class Settings(BaseSettings):
     DB_CREDENTIAL_ENCRYPTION_KEY: str
     MARKETPLACE_ADMIN_TOKEN: Optional[str] = None
     AUTH_JWT_SECRET: Optional[str] = None
-    ADMIN_EMAIL: Optional[str] = None
-    ADMIN_PASSWORD: Optional[str] = None
+    OPS_MARKETPLACE_CENTS: dict[str, int] = {}
+    OPS_ENFORCE_TOKENS: bool = False
+    OPS_WRITES: bool = False
     MARKETPLACE_GATEWAY_BASE_URL: str = "http://localhost:8000/api/v1/gateway"
 
     # Model Serving Mode:
@@ -45,9 +47,32 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # CallColleague.ai (Vapi Voice AI + Telephony)
+    CC_RECORDING_ENABLED: bool = False
+    CC_ARTIFACT_RETENTION_DAYS: int = 0
+    CC_POLAR_TOKEN: Optional[str] = None
+    CC_POLAR_WEBHOOK_SECRET: Optional[str] = None
+    CC_POLAR_PRODUCTS: dict[str, str] = {}
+    CC_ENVIRONMENT: Literal["development", "staging", "production"] = "development"
+
+    @property
+    def cc_live(self) -> bool:
+        return self.CC_ENVIRONMENT != "development" or self.APP_PUBLIC_URL.startswith("https://")
+
+    @model_validator(mode="after")
+    def validate_voice_environment(self):
+        if self.CC_ARTIFACT_RETENTION_DAYS < 0 or (self.CC_RECORDING_ENABLED and not self.CC_ARTIFACT_RETENTION_DAYS):
+            raise ValueError("Set a positive retention period before enabling voice recordings")
+        if self.cc_live and (self.ALLOW_DEV_SELF_RECHARGE or self.ALLOW_DEV_AUTO_ACTIVATE_PLAN or self.TWILIO_DRY_RUN):
+            raise ValueError("Call Colleague development overrides require local development")
+        if self.CC_ENVIRONMENT != "development" and not self.APP_PUBLIC_URL.startswith("https://"):
+            raise ValueError("Call Colleague requires an HTTPS public URL")
+        return self
+
     VAPI_PRIVATE_API_KEY: Optional[str] = None
     VAPI_PUBLIC_KEY: Optional[str] = None
     VAPI_WEBHOOK_SECRET: Optional[str] = None
+    ALLOW_DEV_SELF_RECHARGE: bool = False
+    ALLOW_DEV_AUTO_ACTIVATE_PLAN: bool = False
     APP_PUBLIC_URL: str = "http://localhost:8000"
     TWILIO_ACCOUNT_SID: Optional[str] = None
     TWILIO_AUTH_TOKEN: Optional[str] = None
@@ -67,6 +92,16 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: Optional[str] = None
     GOOGLE_OAUTH_REDIRECT_URI: str = "http://localhost:8000/api/v1/integrations/google/callback"
     FRONTEND_URL: str = "http://localhost:3000"
+
+    # Usage & Analytics SMTP Email Alerts (backend-only)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM_EMAIL: Optional[str] = None
+    SMTP_FROM_NAME: str = "Codos Console"
+    SMTP_STARTTLS: bool = True
+    USAGE_EMAIL_ALERTS_ENABLED: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

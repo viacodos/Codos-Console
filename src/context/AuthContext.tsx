@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { clearServiceErrors, reportServiceError, type ServiceType } from "@/lib/serviceErrorState";
 import { backendApiV1Base } from "@/lib/backendApiBase";
 
-export type Profile = { id: string; full_name: string; email: string; country: string; contact_number: string; auth_provider: "email" | "google"; role: "user" | "admin"; account_status: "active" | "suspended"; created_at: string };
+export type Profile = { picture?: string; id: string; full_name: string; email: string; country: string; contact_number: string; auth_provider: "email" | "google"; role: "user" | "admin"; account_status: "active" | "suspended"; created_at: string };
 export type Service = { service_type: "skybeak" | "call_colleague"; status: "active" | "pending_billing"; plan: string; api_key_prefix: string | null; created_at: string };
 export type Dashboard = { profile: Profile; role: Profile["role"]; services: Partial<Record<Service["service_type"], Service>>; onboarded_services: Service["service_type"][]; master_api_key_prefix: string | null; features: { service_type: string; name: string; href: string }[] };
 
@@ -45,7 +45,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authRecoveryRequired, setAuthRecoveryRequired] = useState(false);
 
-  const clear = useCallback(() => { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(PROFILE_KEY); setToken(null); setUser(null); setDashboard(null); setAuthRecoveryRequired(false); clearServiceErrors(); }, []);
+  const clear = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(PROFILE_KEY);
+    try {
+      const removeKeys: string[] = [];
+      for (let i = 0; i < sessionStorage.length; i += 1) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith("codos_analytics_state_v1:")) removeKeys.push(key);
+      }
+      removeKeys.forEach((key) => sessionStorage.removeItem(key));
+    } catch {
+      // Ignore storage errors.
+    }
+    setToken(null); setUser(null); setDashboard(null); setAuthRecoveryRequired(false); clearServiceErrors();
+  }, []);
   const loadDashboard = useCallback(async (accessToken: string) => {
     const response = await fetch(`${API}/users/me/dashboard`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
     if (!response.ok) {
@@ -53,15 +67,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(response.status === 401 || response.status === 403 ? "Session expired. Please sign in again." : "Could not load your workspace. Please retry.");
     }
     const data = await response.json() as Dashboard;
+    const cached = cachedProfile();
+    if (cached?.id === data.profile.id && cached.picture && !data.profile.picture) {
+      data.profile.picture = cached.picture;
+    }
     setDashboard(data); setUser(data.profile);
     localStorage.setItem(PROFILE_KEY, JSON.stringify(data.profile));
   }, [clear]);
   useEffect(() => {
-    const saved = localStorage.getItem(TOKEN_KEY);
-    if (!saved || !tokenIsCurrent(saved)) { if (saved) clear(); setLoading(false); return; }
-    setToken(saved);
-    setUser(cachedProfile());
-    loadDashboard(saved).catch(() => undefined).finally(() => setLoading(false));
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      const saved = localStorage.getItem(TOKEN_KEY);
+      if (!saved || !tokenIsCurrent(saved)) {
+        if (saved) clear();
+        setLoading(false);
+        return;
+      }
+      setToken(saved);
+      setUser(cachedProfile());
+      try {
+        await loadDashboard(saved);
+      } catch {
+        // Ignore transient hydration failures; AuthRecovery handles 401.
+      } finally {
+        if (active) setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [clear, loadDashboard]);
   const authenticate = async (path: string, body: object) => {
     const response = await fetch(`${API}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -85,11 +120,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const service = serviceForPath(path);
     try {
       const response = await fetch(`${API}${path}`, { ...init, headers: { ...init.headers, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, cache: "no-store" });
-      if (response.status === 401) setAuthRecoveryRequired(true);
+      if (accessToken && accessToken === localStorage.getItem(TOKEN_KEY)) {
+        if (response.status === 401) setAuthRecoveryRequired(true);
+        else if (response.ok && path.startsWith("/users/me/")) setAuthRecoveryRequired(false);
+      }
       if (service && !response.ok) reportServiceError(service);
       return response;
     } catch (error) {
-      setAuthRecoveryRequired(true);
       if (service) reportServiceError(service);
       throw error;
     }
