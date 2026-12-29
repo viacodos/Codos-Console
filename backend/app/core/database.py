@@ -1,8 +1,10 @@
+import os
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 import asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 from sqlalchemy import text
 from app.core.config import settings
 
@@ -28,7 +30,8 @@ def _build_async_db_config(raw_url: str) -> tuple[str, dict]:
     parts = urlsplit(url)
     query_params = dict(parse_qsl(parts.query, keep_blank_values=True))
     sslmode = query_params.pop("sslmode", None)
-    query_params.pop("channel_binding", None)  # libpq option; asyncpg does not accept it
+    for libpq_param in ("channel_binding", "supa", "pgbouncer", "options"):
+        query_params.pop(libpq_param, None)  # asyncpg rejects libpq/pooler-only options
     clean_url = urlunsplit(
         (parts.scheme, parts.netloc, parts.path, urlencode(query_params), parts.fragment)
     )
@@ -42,21 +45,25 @@ def _build_async_db_config(raw_url: str) -> tuple[str, dict]:
     if is_supabase or is_neon or sslmode in ("require", "verify-ca", "verify-full"):
         connect_args["ssl"] = "require"
 
-    # Supabase PgBouncer transaction pooler (port 6543) requires disabling asyncpg statement cache
+    # Supabase PgBouncer transaction pooler (port 6543) requires disabling both
+    # asyncpg's statement cache and SQLAlchemy's named prepared statements.
     if "pooler.supabase.com" in hostname or parts.port == 6543:
         connect_args["statement_cache_size"] = 0
+        connect_args["prepared_statement_cache_size"] = 0
+        connect_args["prepared_statement_name_func"] = lambda: ""
 
     return clean_url, connect_args
 
 
 _db_url, _connect_args = _build_async_db_config(settings.DATABASE_URL)
-engine = create_async_engine(
-    _db_url,
-    echo=False,
-    pool_pre_ping=True,
-    pool_recycle=240,
-    connect_args=_connect_args,
-)
+_use_null_pool = bool(os.getenv("VERCEL")) or _connect_args.get("statement_cache_size") == 0
+_engine_kwargs: dict = {"echo": False, "connect_args": _connect_args}
+if _use_null_pool:
+    _engine_kwargs["poolclass"] = NullPool
+else:
+    _engine_kwargs["pool_pre_ping"] = True
+    _engine_kwargs["pool_recycle"] = 240
+engine = create_async_engine(_db_url, **_engine_kwargs)
 AsyncSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

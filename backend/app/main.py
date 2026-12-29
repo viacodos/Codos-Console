@@ -1,11 +1,15 @@
 from contextlib import asynccontextmanager, suppress
 import asyncio
-from fastapi import FastAPI
+import os
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.call_colleague import router as call_colleague_router
 from app.api.v1.skybeak import router as skybeak_router
 from app.api.v1.users import router as users_router
+from app.jobs.index_skybeak import run as run_index_worker
+from app.api.v1.model_hub import router as model_hub_router
 from app.api.v1.analytics import router as analytics_router
 from app.api.v1.operations import router as admin_router
 from app.core.operations import router as session_router
@@ -32,16 +36,45 @@ async def _initialize_storage():
         await db.commit()
 
 
+async def _initialize_serverless_storage():
+    from app.models.skybeak import BaseModelCatalog
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("SELECT 1"))
+        has_models = await db.scalar(text("SELECT 1 FROM base_model_catalog LIMIT 1"))
+        if not has_models:
+            await seed_base_models(db)
+            await seed_call_colleague_defaults(db)
+            await db.commit()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.storage_initialized = False
+    worker_task: asyncio.Task | None = None
+    on_vercel = bool(os.getenv("VERCEL"))
+
     async def initialize_with_retry():
+        nonlocal worker_task
         while True:
             try:
+                if on_vercel:
+                    await _initialize_serverless_storage()
+                    app.state.storage_initialized = True
+                    return
                 await _initialize_storage()
+                app.state.storage_initialized = True
+                worker_task = asyncio.create_task(run_index_worker())
                 return
             except Exception:
                 logger.exception("Platform database initialization failed; retrying in 10 seconds")
+                if on_vercel:
+                    return
                 await asyncio.sleep(10)
+
+    if on_vercel:
+        await initialize_with_retry()
+        yield
+        return
 
     initialization = asyncio.create_task(initialize_with_retry())
     try:
@@ -50,6 +83,10 @@ async def lifespan(app: FastAPI):
         initialization.cancel()
         with suppress(asyncio.CancelledError):
             await initialization
+        if worker_task is not None:
+            worker_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker_task
 
 
 app = FastAPI(
@@ -66,6 +103,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(model_hub_router, prefix=settings.API_V1_STR)
 app.include_router(skybeak_router, prefix=settings.API_V1_STR)
 app.include_router(marketplace_router, prefix=settings.API_V1_STR)
 app.include_router(gateway_router, prefix=settings.API_V1_STR)
@@ -83,3 +121,14 @@ app.include_router(usage_router, prefix="/v1", include_in_schema=False)
 @app.get("/health")
 async def health_check():
     return {"status": "ok", "inference_mode": settings.INFERENCE_MODE}
+
+@app.get("/ready")
+async def readiness_check():
+    if not getattr(app.state, "storage_initialized", False):
+        raise HTTPException(503, "Storage is initializing")
+    try:
+        async with asyncio.timeout(3), AsyncSessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "Storage is unavailable") from None
+    return {"status": "ready"}

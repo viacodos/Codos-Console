@@ -63,16 +63,39 @@ async def run_job():
         return True
 
 
+async def run_once(*, max_messages: int = 20, max_jobs: int = 50) -> dict:
+    """Execute one bounded reconciliation pass (safe for scheduled serverless runs)."""
+    await schedule()
+    messages_processed = 0
+    for _ in range(max_messages):
+        if not await process_message():
+            break
+        messages_processed += 1
+
+    jobs_processed = 0
+    vapi_configured = bool(settings.VAPI_PRIVATE_API_KEY)
+    if vapi_configured:
+        for _ in range(max_jobs):
+            if not await run_job():
+                break
+            jobs_processed += 1
+            if await process_message():
+                messages_processed += 1
+    else:
+        logger.warning("VAPI_PRIVATE_API_KEY not configured; skipping Vapi call sync jobs")
+
+    return {
+        "messages_processed": messages_processed,
+        "jobs_processed": jobs_processed,
+        "vapi_configured": vapi_configured,
+    }
+
+
 async def main():
     if not settings.VAPI_PRIVATE_API_KEY:
         raise RuntimeError("Vapi credentials required for reconciliation")
     while True:
-        await schedule()
-        for _ in range(20):
-            if not await process_message():
-                break
-        while await run_job():
-            await process_message()
+        await run_once()
         await asyncio.sleep(30)
 
 

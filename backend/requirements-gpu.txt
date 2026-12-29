@@ -1,0 +1,11 @@
+# Optional local GPU, semantic embedding, and MSSQL dependencies.
+# Install alongside requirements.txt only when running INFERENCE_MODE=local_gpu,
+# SKYBEAK_SEMANTIC_SEARCH=true, or external SQL Server connections via pyodbc.
+pyodbc==5.2.0
+sentence-transformers==3.3.1
+numpy==2.1.3
+torch>=2.2.0
+transformers==4.57.6
+accelerate==1.2.1
+peft==0.14.0
+bitsandbytes==0.46.1

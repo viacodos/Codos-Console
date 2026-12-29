@@ -1,3 +1,4 @@
+import os
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Literal, Optional
 from pydantic import model_validator
@@ -7,8 +8,9 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "SkyBeak AI Platform API"
     API_V1_STR: str = "/api/v1"
 
-    # Azure Database for PostgreSQL (with pgvector enabled)
-    DATABASE_URL: str
+    # Supabase / PostgreSQL (with pgvector enabled)
+    SKYBEAK_DATABASE_HOSTS: str = "*.neon.tech,*.supabase.co,*.pooler.supabase.com"
+    DATABASE_URL: str = ""
 
     # Encryption key for storing user external DB connection strings (32 url-safe base64 bytes)
     # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
@@ -38,6 +40,7 @@ class Settings(BaseSettings):
 
     # Embedding Model (384-dim, matching all 3 trained repos)
     EMBEDDING_MODEL_NAME: str = "sentence-transformers/all-MiniLM-L6-v2"
+    SKYBEAK_SEMANTIC_SEARCH: bool = False
     EMBEDDING_DIM: int = 384
 
     # Local / Azure Storage for Uploaded Docs
@@ -51,8 +54,29 @@ class Settings(BaseSettings):
     CC_ARTIFACT_RETENTION_DAYS: int = 0
     CC_POLAR_TOKEN: Optional[str] = None
     CC_POLAR_WEBHOOK_SECRET: Optional[str] = None
+    MODEL_HUB_POLAR_PRODUCTS: dict[str, dict[str, str]] = {}
     CC_POLAR_PRODUCTS: dict[str, str] = {}
     CC_ENVIRONMENT: Literal["development", "staging", "production"] = "development"
+
+    @model_validator(mode="before")
+    @classmethod
+    def resolve_database_url(cls, values):
+        if isinstance(values, dict):
+            current = str(values.get("DATABASE_URL") or "").strip()
+            if not current:
+                candidate = (
+                    os.getenv("DATABASE_URL")
+                    or os.getenv("POSTGRES_URL")
+                    or os.getenv("POSTGRES_PRISMA_URL")
+                    or os.getenv("POSTGRES_URL_NON_POOLING")
+                    or ""
+                ).strip()
+                if not candidate:
+                    raise ValueError(
+                        "DATABASE_URL is required (or provide POSTGRES_URL / POSTGRES_PRISMA_URL / POSTGRES_URL_NON_POOLING)."
+                    )
+                values["DATABASE_URL"] = candidate
+        return values
 
     @property
     def cc_live(self) -> bool:
@@ -60,6 +84,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_voice_environment(self):
+        if os.getenv("VERCEL") and self.UPLOAD_DIR == "./storage/uploads":
+            self.UPLOAD_DIR = "/tmp/codos_uploads"
+        origins = list(self.CORS_ORIGINS)
+        frontend_origin = (self.FRONTEND_URL or "").strip().rstrip("/")
+        if frontend_origin and frontend_origin not in origins:
+            origins.append(frontend_origin)
+        vercel_url = (os.getenv("VERCEL_URL") or "").strip().rstrip("/")
+        if vercel_url:
+            vercel_origin = vercel_url if vercel_url.startswith("http") else f"https://{vercel_url}"
+            if vercel_origin not in origins:
+                origins.append(vercel_origin)
+        self.CORS_ORIGINS = origins
         if self.CC_ARTIFACT_RETENTION_DAYS < 0 or (self.CC_RECORDING_ENABLED and not self.CC_ARTIFACT_RETENTION_DAYS):
             raise ValueError("Set a positive retention period before enabling voice recordings")
         if self.cc_live and (self.ALLOW_DEV_SELF_RECHARGE or self.ALLOW_DEV_AUTO_ACTIVATE_PLAN or self.TWILIO_DRY_RUN):

@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    "**/.pytest_cache/**",
+    "docs/**/scratch/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
