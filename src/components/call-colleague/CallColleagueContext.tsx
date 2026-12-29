@@ -1,7 +1,7 @@
 "use client";
 
 import { browserTimezone } from "./timezones";
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { ccAuthFetch } from "./hooks";
 import {
@@ -141,7 +141,6 @@ export interface AdminStoreState {
   activityError: string | null;
   refreshActivity: () => Promise<void>;
   rescheduleAppointment: (id: string, newDateTime: string) => Promise<boolean>;
-  simulateIncomingCall: () => void;
   retrySync: () => void;
   switchDemoTenant: (preset: "salon" | "clinic") => void;
 }
@@ -197,11 +196,9 @@ export const CallColleagueProvider: React.FC<{
   const [businessName, setBusinessName] = useState<string>("");
   const [industry, setIndustry] = useState<IndustryType>("salon");
   const [customIndustry, setCustomIndustry] = useState<string>("");
-  const [timezone, setTimezone] = useState<string>("");
-  useEffect(() => {
-    // Detect once after hydration. Restored drafts and manual choices take precedence.
-    setTimezone(current => current || browserTimezone());
-  }, []);
+  const localTimezone = useSyncExternalStore(subscribeTimezone, browserTimezone, () => "");
+  const [selectedTimezone, setTimezone] = useState<string>("");
+  const timezone = selectedTimezone || localTimezone;
   const [operatingHours, setOperatingHours] = useState<OperatingHour[]>(
     DEFAULT_OPERATING_HOURS
   );
@@ -779,105 +776,6 @@ export const CallColleagueProvider: React.FC<{
     updateAppointmentStatus: (id, status) => saveAppointment(id, { status }),
     rescheduleAppointment: (id, dateTime) => saveAppointment(id, { dateTime, status: "rescheduled" }),
 
-    simulateIncomingCall: () => {
-      const currentUser = user || DEFAULT_ADMIN_USER;
-      void (async () => {
-        try {
-          const res = await ccAuthFetch(`${API_BASE_URL}/calls`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tenantId: currentUser.id }),
-          });
-          if (res.ok) {
-            const data = (await res.json()) as {
-              call: CallLogItem;
-              appointment: AppointmentItem;
-            };
-            setCallLogs((prev) => [data.call, ...prev]);
-            setAppointments((prev) => [data.appointment, ...prev]);
-            return;
-          }
-        } catch {
-          // Fall back to local simulation if API request fails
-        }
-
-        const firstService = currentUser.services[0] || {
-          name: "Consultation",
-          price: 85,
-          durationMinutes: 45,
-          staffMember: "Lead Specialist",
-        };
-        const randomNames = [
-          "Olivia Rodrigo",
-          "Liam Neeson",
-          "Noah Patel",
-          "Emma Stone",
-          "Lucas Gray",
-        ];
-        const caller =
-          randomNames[Math.floor(Math.random() * randomNames.length)];
-        const phone = `+1 (555) ${Math.floor(
-          200 + Math.random() * 700
-        )}-${Math.floor(1000 + Math.random() * 9000)}`;
-
-        const newCall: CallLogItem = {
-          id: `call_${Date.now()}`,
-          callerName: caller,
-          callerPhone: phone,
-          timestamp: "Just now",
-          duration: "1m 24s",
-          status: "booked",
-          sentiment: "positive",
-          serviceRequested: `${firstService.name} ($${firstService.price})`,
-          summary: `Live simulated call: ${caller} inquired about ${
-            firstService.name
-          }. AI checked Google Calendar availability, confirmed Tomorrow at 2:00 PM with ${
-            firstService.staffMember || "Senior Specialist"
-          }, and sent SMS confirmation.`,
-          transcript: [
-            {
-              role: "agent",
-              text: `Hi! Thank you for calling ${currentUser.businessName}. This is ${currentUser.voicePersona.name}. How can I help you today?`,
-            },
-            {
-              role: "user",
-              text: `Hi! I'd like to book ${firstService.name} for tomorrow afternoon if possible.`,
-            },
-            {
-              role: "agent",
-              text: `Our ${firstService.name} is $${firstService.price} and takes ${firstService.durationMinutes} minutes. I have 2:00 PM open tomorrow with ${
-                firstService.staffMember || "our specialist"
-              }. Shall I lock that in for you?`,
-            },
-            {
-              role: "user",
-              text: `Yes please! My name is ${caller}.`,
-            },
-            {
-              role: "agent",
-              text: `All set, ${caller}! You are confirmed for tomorrow at 2:00 PM. I've just sent a calendar invite and SMS reminder to ${phone}.`,
-            },
-          ],
-        };
-
-        const newAppointment: AppointmentItem = {
-          id: `apt_${Date.now()}`,
-          clientName: caller,
-          clientPhone: phone,
-          serviceName: firstService.name,
-          staffMember: firstService.staffMember || "Senior Specialist",
-          dateTime: "Tomorrow, 2:00 PM",
-          durationMinutes: firstService.durationMinutes,
-          price: firstService.price,
-          status: "confirmed",
-          bookedVia: "AI Voice Receptionist",
-        };
-
-        setCallLogs((prev) => [newCall, ...prev]);
-        setAppointments((prev) => [newAppointment, ...prev]);
-      })();
-    },
-
     retrySync: () => {
       if (user && vapiSyncStatus === "failed") void syncAgent(user.id);
     },
@@ -956,3 +854,6 @@ export const useCallColleagueNavigation = (): NavigationContextValue => {
   }
   return ctx;
 };
+
+// Browser timezone supplies the initial selection after hydration.
+function subscribeTimezone() { return () => {}; }

@@ -10,6 +10,8 @@ import type { MarketplaceModel } from "@/components/model-hub/types";
 import ModelPlayground from "@/components/model-hub/ModelPlayground";
 import DeveloperAndPricingCard from "@/components/model-hub/DeveloperAndPricingCard";
 import SubscriptionModal from "@/components/model-hub/SubscriptionModal";
+import { backendApiV1Base, toAbsoluteApiUrl } from "@/lib/backendApiBase";
+import { buildModelHubSnippets, type ModelHubSnippetLanguage } from "@/lib/modelHubSnippets";
 
 type Tab = "Playground" | "Overview & Specs" | "API & I/O Schema" | "Pricing & Compliance";
 
@@ -125,15 +127,11 @@ function SchemaBlock({ title, schema }: { title: string; schema: Record<string, 
 }
 
 function ModelApiExamples({ model }: { model: MarketplaceModel }) {
-  const [language, setLanguage] = useState("cURL");
+  const [language, setLanguage] = useState<ModelHubSnippetLanguage>("cURL");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
-  const endpoint = `https://api.viacodos.com/v1/models/${model.slug}/invoke`;
-  const snippets: Record<string, string> = {
-    cURL: `curl -X POST "${endpoint}" \\\n  -H "Authorization: Bearer $CODOS_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"prompt":"Summarize this document"}'`,
-    Python: `import requests\n\nresponse = requests.post(\n    "${endpoint}",\n    headers={"Authorization": "Bearer $CODOS_API_KEY"},\n    json={"prompt": "Summarize this document"},\n)\nprint(response.json())`,
-    TypeScript: `const response = await fetch("${endpoint}", {\n  method: "POST",\n  headers: {\n    Authorization: "Bearer $CODOS_API_KEY",\n    "Content-Type": "application/json",\n  },\n  body: JSON.stringify({ prompt: "Summarize this document" }),\n});\nconsole.log(await response.json());`,
-  };
+  const endpoint = toAbsoluteApiUrl(`${backendApiV1Base}/model-hub/${encodeURIComponent(model.id)}/invoke`);
+  const snippets = buildModelHubSnippets(endpoint, "Summarize this document");
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(snippets[language]);
@@ -151,7 +149,7 @@ function ModelApiExamples({ model }: { model: MarketplaceModel }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold">REST / SDK examples</h2>
         <div className="flex items-center gap-1">
-          {Object.keys(snippets).map((value) => <button key={value} onClick={() => setLanguage(value)} className={`rounded-md px-2.5 py-1.5 text-[10px] ${language === value ? "bg-[#14B8A6]/20 text-[#14B8A6]" : "text-[#CBD5E1]"}`}>{value}</button>)}
+          {(Object.keys(snippets) as ModelHubSnippetLanguage[]).map((value) => <button key={value} onClick={() => setLanguage(value)} className={`rounded-md px-2.5 py-1.5 text-[10px] ${language === value ? "bg-[#14B8A6]/20 text-[#14B8A6]" : "text-[#CBD5E1]"}`}>{value}</button>)}
           <button onClick={copy} className="ml-1 inline-flex items-center gap-1 rounded-md border border-[#F1F5F9]/12 px-2 py-1.5 text-[10px]">{copied ? <Check className="h-3 w-3 text-[#14B8A6]" /> : <Copy className="h-3 w-3" />}{copied ? "Copied" : "Copy"}</button>
         </div>
       </div>

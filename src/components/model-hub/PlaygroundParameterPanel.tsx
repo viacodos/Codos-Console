@@ -25,7 +25,7 @@ export default function PlaygroundParameterPanel(props: Props) {
         <>
           <ParameterSlider label="Temperature" value={props.temperature} min={0} max={2} step={0.1} onChange={props.onTemperature} />
           <ParameterSlider label="Max Tokens" value={props.maxTokens} min={64} max={4096} step={64} onChange={props.onMaxTokens} />
-          <ParameterSlider label="Top P" value={props.topP} min={0} max={1} step={0.05} onChange={props.onTopP} />
+          <ParameterSlider label="Top P" value={props.topP} min={0.05} max={1} step={0.05} onChange={props.onTopP} />
         </>
       ) : (
         <>

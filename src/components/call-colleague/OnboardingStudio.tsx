@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { loadCallColleagueDraft, type CallColleagueDraft } from "@/lib/serviceOnboarding";
-import { Sparkles, Check, HelpCircle, Calendar, Phone, ArrowLeft, Lock, RotateCcw } from "lucide-react";
+import { Sparkles, Check, HelpCircle, ArrowLeft, Lock, RotateCcw } from "lucide-react";
 import { useOnboardingStore, useCallColleagueNavigation } from "./CallColleagueContext";
 import { Button, Badge, Modal, cn } from "./ui";
 import { Step1BusinessInfo } from "./BusinessSetup";

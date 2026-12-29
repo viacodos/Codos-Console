@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Sparkles, PhoneCall, Phone, CheckCircle2, Smartphone, Server, Copy, Loader2, RefreshCw, ExternalLink } from "lucide-react";
+import { Sparkles, PhoneCall, CheckCircle2, Smartphone, Server, Copy, Loader2, RefreshCw, ExternalLink } from "lucide-react";
 import { useOnboardingStore, useAdminStore, useCallColleagueNavigation } from "./CallColleagueContext";
 import { CARRIER_FORWARDING_CODES } from "./industryTemplates";
 import { Card, Button, Badge, triggerConfetti } from "./ui";

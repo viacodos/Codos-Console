@@ -4,11 +4,10 @@ import { OverviewSkeleton } from "./OverviewSkeleton";
 import React, { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
-import { PhoneIncoming, Copy, CheckCircle2, Pause, Play, Sparkles, Building2, LayoutDashboard, PhoneCall, CalendarCheck, Settings, PhoneForwarded, PlusCircle, Calendar, X, ArrowRight, Lock, Mail, ShieldCheck, RefreshCw, KeyRound, BarChart3 } from "lucide-react";
-import { api } from "./hooks";
+import { Copy, CheckCircle2, Pause, Play, Building2, LayoutDashboard, PhoneCall, CalendarCheck, Settings, PhoneForwarded, PlusCircle, Calendar, X, ArrowRight, Lock, Mail, ShieldCheck, RefreshCw, KeyRound, BarChart3 } from "lucide-react";
 import { DeveloperApiView } from "./DeveloperApiView";
 import { useAdminStore, useCallColleagueNavigation } from "./CallColleagueContext";
-import { Card, Button, Badge, Input, Select, Modal, cn, triggerConfetti } from "./ui";
+import { Card, Button, Badge, Input, Select, Modal, cn } from "./ui";
 import { MetricsOverview } from "./MetricsOverview";
 export { MetricsOverview };
 import { CallDetailModal, CallLogsTable } from "./CallHistory";
@@ -165,7 +164,6 @@ export const AdminPortal: React.FC = () => {
     isAuthenticated,
     selectAgent,
     toggleAgentActive,
-    simulateIncomingCall,
     retrySync,
     switchDemoTenant,
   } = useAdminStore();
@@ -188,8 +186,6 @@ export const AdminPortal: React.FC = () => {
   };
   const [copied, setCopied] = useState(false);
   const [pauseTarget, setPauseTarget] = useState<string | null>(null);
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [liveCallToast, setLiveCallToast] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [previewDemoMode, setPreviewDemoMode] = useState(false);
   const [gcalBannerDismissed, setGcalBannerDismissed] = useState(false);
@@ -203,7 +199,6 @@ export const AdminPortal: React.FC = () => {
   const isRealAgentSelected = Boolean(
     user && realAgents.some((a) => a.id === user.id)
   );
-  const canSimulateCall = !isRealAgentSelected;
 
   if (authLoading || (isCodosAuthenticated && !agentsLoaded)) return <OverviewSkeleton toolbar />;
   if (activityError && !realAgents.length) return <p role="alert">{activityError}</p>;
@@ -262,23 +257,6 @@ export const AdminPortal: React.FC = () => {
     navigator.clipboard.writeText(user.virtualPhoneNumber);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleSimulateCall = () => {
-    setIsSimulating(true);
-    setLiveCallToast(
-      `Incoming call on ${user.virtualPhoneNumber} — ${user.voicePersona.name} is answering...`
-    );
-
-    setTimeout(() => {
-      simulateIncomingCall();
-      setIsSimulating(false);
-      setLiveCallToast(
-        "Call completed! Appointment booked & synced to calendar."
-      );
-      triggerConfetti();
-      setTimeout(() => setLiveCallToast(null), 3500);
-    }, 1400);
   };
 
   const currentSelectValue = isRealAgentSelected
@@ -410,18 +388,6 @@ export const AdminPortal: React.FC = () => {
               </Button>
             )}
 
-            {canSimulateCall && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={handleSimulateCall}
-                isLoading={isSimulating}
-              >
-                <PhoneIncoming className="w-3.5 h-3.5" />
-                <span>Simulate Call</span>
-              </Button>
-            )}
-
             <Button
               size="sm"
               variant="primary"
@@ -432,16 +398,6 @@ export const AdminPortal: React.FC = () => {
             </Button>
           </div>
         </div>
-
-        {liveCallToast && (
-          <div className="px-4 py-2 rounded-xl bg-[#14B8A6]/15 border border-[#14B8A6]/40 flex items-center justify-between text-xs text-teal-100">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-[#14B8A6] animate-spin" />
-              <span>{liveCallToast}</span>
-            </div>
-            <Badge variant="info">Live Webhook Event</Badge>
-          </div>
-        )}
 
         {/* Dedicated Full-Width Navigation Tabs */}
         <nav className="cc-tabs" aria-label="Agent workspace">

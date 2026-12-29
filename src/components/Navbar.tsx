@@ -45,6 +45,102 @@ function ApiMarketplaceBalance() {
   return <ServiceBalances service="prepaidCents" />;
 }
 
+type NavItem = { label: string; href: string };
+
+const NAV_ITEMS: NavItem[] = [
+  { label: "Services", href: "#services" },
+  { label: "Call Colleague", href: "#voice-service" },
+  { label: "Sky Beak LLM", href: "#llm-service" },
+  { label: "Console", href: "/console" },
+  { label: "Model Hub", href: "/models" },
+  { label: "API Marketplace", href: "/apis" },
+  { label: "Pricing", href: "#pricing" },
+];
+
+function navHref(href: string) {
+  return href.startsWith("#") ? "/" + href : href;
+}
+
+function NavbarPill({
+  isLight,
+  activeLabel,
+  onNavClick,
+}: {
+  isLight: boolean;
+  activeLabel: string;
+  onNavClick: (e: React.MouseEvent<HTMLAnchorElement>, item: NavItem) => void;
+}) {
+  return (
+    <nav
+      className={`hidden xl:flex items-center gap-0.5 2xl:gap-1 p-1 rounded-full backdrop-blur-2xl border shrink-0 transition-colors duration-300 ${
+        isLight
+          ? "bg-white/90 border-slate-200 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
+          : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.16] shadow-[0_8px_32px_rgba(0,0,0,0.35)]"
+      }`}
+      aria-label="Primary Navigation"
+    >
+      {NAV_ITEMS.map((item) => {
+        const isActive = activeLabel === item.label;
+        return (
+          <Link
+            key={item.label}
+            href={navHref(item.href)}
+            onClick={(e) => onNavClick(e, item)}
+            aria-current={isActive ? "page" : undefined}
+            className={`relative px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-all duration-300 flex items-center gap-1.5 ${
+              isActive
+                ? isLight
+                  ? "bg-[#14213D] !text-[#FFFFFF] shadow-sm font-semibold"
+                  : "bg-[#F1F5F9]/[0.14] text-[#F1F5F9] shadow-inner border border-[#F1F5F9]/15"
+                : isLight
+                ? "text-[#0B0B0C]/80 hover:text-[#14213D] hover:bg-[#14213D]/[0.08]"
+                : "text-[#F1F5F9]/75 hover:text-[#F1F5F9] hover:bg-[#F1F5F9]/[0.06]"
+            }`}
+          >
+            {isActive && (
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isLight
+                    ? "bg-[#FFFFFF]"
+                    : "bg-[#14B8A6] shadow-[0_0_8px_#14B8A6]"
+                }`}
+              />
+            )}
+            <span>{item.label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function RouteAwareNavbarPill({
+  isLight,
+  activeHashNav,
+  onNavClick,
+}: {
+  isLight: boolean;
+  activeHashNav: string;
+  onNavClick: (e: React.MouseEvent<HTMLAnchorElement>, item: NavItem) => void;
+}) {
+  const pathname = usePathname();
+  let activeLabel = activeHashNav;
+  if (pathname === "/apis" || pathname.startsWith("/apis/")) {
+    activeLabel = "API Marketplace";
+  } else if (pathname === "/models" || pathname.startsWith("/models/")) {
+    activeLabel = "Model Hub";
+  } else if (pathname === "/console" || pathname.startsWith("/console/")) {
+    activeLabel = "Console";
+  }
+  return (
+    <NavbarPill
+      isLight={isLight}
+      activeLabel={activeLabel}
+      onNavClick={onNavClick}
+    />
+  );
+}
+
 interface NavbarProps {
   activeView?: "landing" | "dashboard";
   onToggleView?: (view: "landing" | "dashboard") => void;
@@ -54,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   activeView = "landing",
   onToggleView,
 }) => {
-  const [activeNav, setActiveNav] = useState("Services");
+  const [activeHashNav, setActiveHashNav] = useState("Services");
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const theme = useSyncExternalStore(
@@ -82,29 +178,25 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const navItems = [
-    { label: "Services", href: "#services" },
-    { label: "Call Colleague", href: "#voice-service" },
-    { label: "Sky Beak LLM", href: "#llm-service" },
-    { label: "Console", href: "/console" },
-    { label: "Model Hub", href: "/models" },
-    { label: "API Marketplace", href: "/apis" },
-    { label: "Pricing", href: "#pricing" },
-  ];
-
   const handleNavClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
-    item: { label: string; href: string }
+    item: NavItem
   ) => {
-    // External routes (not hash anchors) — let the anchor handle navigation
+    // External routes (not hash anchors) — let Link handle client navigation
     if (!item.href.startsWith("#")) return;
-    e.preventDefault();
-    setActiveNav(item.label);
     const targetId = item.href.replace("#", "");
-
     const isServiceCard =
       targetId === "voice-service" ||
       targetId === "llm-service";
+    const servicesSection = document.getElementById("services");
+    const targetEl = document.getElementById(targetId);
+
+    // On subpages like /apis or /models, the landing sections are absent —
+    // let Link navigate back to /#<section>.
+    if (!targetEl && !(isServiceCard && servicesSection)) return;
+
+    e.preventDefault();
+    setActiveHashNav(item.label);
 
     // Notify ServicesSection which card (if any) was explicitly selected
     window.dispatchEvent(
@@ -115,16 +207,12 @@ export const Navbar: React.FC<NavbarProps> = ({
 
     // On desktop (>= 1024px), both service cards sit side-by-side inside #services.
     // Scrolling to #services aligns the section title and both cards below the navbar.
-    if (isServiceCard && window.innerWidth >= 1024) {
-      const servicesSection = document.getElementById("services");
-      if (servicesSection) {
-        servicesSection.scrollIntoView({ behavior: "smooth", block: "start" });
-        window.history.replaceState(null, "", item.href);
-        return;
-      }
+    if (isServiceCard && window.innerWidth >= 1024 && servicesSection) {
+      servicesSection.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.history.replaceState(null, "", item.href);
+      return;
     }
 
-    const targetEl = document.getElementById(targetId);
     if (targetEl) {
       if (isServiceCard) {
         // On mobile/tablet (< 1024px), cards stack vertically — offset for fixed navbar
@@ -150,65 +238,41 @@ export const Navbar: React.FC<NavbarProps> = ({
           : "py-4 bg-transparent"
       }`}
     >
-      <div className="w-full px-6 sm:px-10 lg:px-12 flex items-center justify-between">
+      <div className="w-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
         {/* Upper Left: Official Via Codos (PVT) LTD Logo */}
         <Link
           href="/"
-          className="flex items-center focus:outline-none group"
+          className="flex items-center shrink-0 focus:outline-none group"
           aria-label="Via Codos Console Home"
         >
           <ViaCodosLogo size="sm" />
         </Link>
 
         {/* Center: Frosted Capsule Pill Navigation */}
-        <nav
-          className={`hidden xl:flex items-center gap-1 p-1 rounded-full backdrop-blur-2xl border transition-colors duration-300 ${
-            isLight
-              ? "bg-white/90 border-slate-200 shadow-[0_8px_28px_rgba(11,11,12,0.08)]"
-              : "bg-[#0F172A]/65 border-[#F1F5F9]/[0.16] shadow-[0_8px_32px_rgba(0,0,0,0.35)]"
-          }`}
-          aria-label="Primary Navigation"
+        <Suspense
+          fallback={
+            <NavbarPill
+              isLight={isLight}
+              activeLabel={activeHashNav}
+              onNavClick={handleNavClick}
+            />
+          }
         >
-          {navItems.map((item) => {
-            const isActive = activeNav === item.label;
-            return (
-              <a
-                key={item.label}
-                href={item.href}
-                onClick={(e) => handleNavClick(e, item)}
-                className={`relative px-4 py-1.5 rounded-full text-xs font-medium transition-all duration-300 flex items-center gap-2 ${
-                  isActive
-                    ? isLight
-                      ? "bg-[#14213D] !text-[#FFFFFF] shadow-sm font-semibold"
-                      : "bg-[#F1F5F9]/[0.14] text-[#F1F5F9] shadow-inner border border-[#F1F5F9]/15"
-                    : isLight
-                    ? "text-[#0B0B0C]/80 hover:text-[#14213D] hover:bg-[#14213D]/[0.08]"
-                    : "text-[#F1F5F9]/75 hover:text-[#F1F5F9] hover:bg-[#F1F5F9]/[0.06]"
-                }`}
-              >
-                {isActive && (
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isLight
-                        ? "bg-[#FFFFFF]"
-                        : "bg-[#14B8A6] shadow-[0_0_8px_#14B8A6]"
-                    }`}
-                  />
-                )}
-                <span>{item.label}</span>
-              </a>
-            );
-          })}
-        </nav>
+          <RouteAwareNavbarPill
+            isLight={isLight}
+            activeHashNav={activeHashNav}
+            onNavClick={handleNavClick}
+          />
+        </Suspense>
 
         {/* Right: Light/Dark Theme Toggle Circle + Menu Circle */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
           {showSessionAction && <ServiceSessionAction serviceName="Codos" />}
           <Suspense fallback={null}>
             <ApiMarketplaceBalance />
           </Suspense>
-          {user && !showSessionAction && <span className="hidden sm:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
-          <SignOutButton className={isLight ? "border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
+          {user && !showSessionAction && <span className="hidden 2xl:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
+          <SignOutButton className={isLight ? "whitespace-nowrap border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "whitespace-nowrap border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
           {/* Theme Toggle Button (Sun / Moon) */}
           <button
             onClick={toggleTheme}
@@ -271,10 +335,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           <div className="space-y-1">
-            {navItems.map((link) => (
-              <a
+            {NAV_ITEMS.map((link) => (
+              <Link
                 key={link.label}
-                href={link.href}
+                href={navHref(link.href)}
                 onClick={(e) => {
                   handleNavClick(e, link);
                   setDrawerOpen(false);
@@ -283,7 +347,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <span>{link.label}</span>
                 <ChevronRight className="w-4 h-4 text-[#14B8A6]" />
-              </a>
+              </Link>
             ))}
           </div>
 

@@ -44,9 +44,9 @@ export default function ApiDocsViewer({ api }: Props) {
   const requestUrl = `${apiV1BaseUrl}/gateway/${api.slug}${examplePath.startsWith("/") ? examplePath : `/${examplePath}`}`;
   const service: ServiceType | null = api.slug.startsWith("skybeak") ? "skybeak" : api.slug.startsWith("call-colleague") ? "call_colleague" : null;
   const snippets = {
-    "cURL": `curl -X ${selected.method} '${requestUrl}' \\\n  -H 'X-CODOS-API-Key: $CODOS_API_KEY' \\\n  -H 'Content-Type: application/json'${selected.requestBodySchema ? ` \\\n  -d '${JSON.stringify(selected.exampleRequest ?? {})}'` : ""}`,
+    "cURL": `curl -X ${selected.method} '${requestUrl}' \\\n  -H "X-CODOS-API-Key: $CODOS_API_KEY" \\\n  -H 'Content-Type: application/json'${selected.requestBodySchema ? ` \\\n  -d '${JSON.stringify(selected.exampleRequest ?? {})}'` : ""}`,
     Python: `import os\nimport requests\n\nresponse = requests.${selected.method.toLowerCase()}(\n    '${requestUrl}',\n    headers={'X-CODOS-API-Key': os.environ['CODOS_API_KEY']},${selected.requestBodySchema ? `\n    json=${JSON.stringify(selected.exampleRequest ?? {})},` : ""}\n)\nprint(response.json())`,
-    TypeScript: `const CODOS_API_KEY = 'YOUR_CODOS_API_KEY';\nconst response = await fetch('${requestUrl}', {\n  method: '${selected.method}',\n  headers: { 'X-CODOS-API-Key': CODOS_API_KEY, 'Content-Type': 'application/json' },${selected.requestBodySchema ? `\n  body: JSON.stringify(${JSON.stringify(selected.exampleRequest ?? {})})` : ""}\n});\nconsole.log(await response.json());`,
+    TypeScript: `const response = await fetch('${requestUrl}', {\n  method: '${selected.method}',\n  headers: { 'X-CODOS-API-Key': process.env.CODOS_API_KEY ?? '', 'Content-Type': 'application/json' },${selected.requestBodySchema ? `\n  body: JSON.stringify(${JSON.stringify(selected.exampleRequest ?? {})})` : ""}\n});\nconsole.log(await response.json());`,
   };
 
   const selectEndpoint = (item: ApiEndpointSpec) => {

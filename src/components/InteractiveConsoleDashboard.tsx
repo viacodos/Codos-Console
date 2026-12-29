@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ServiceBalances } from "./ServiceBalances";
@@ -13,6 +12,7 @@ import { SkyBeakAiWorkspace } from "./SkyBeakAiWorkspace";
 import { CallColleagueWorkspace } from "./CallColleagueWorkspace";
 import Billing from "./Billing";
 import { UsageAnalyticsDashboard } from "./analytics/UsageAnalyticsDashboard";
+import { ConsoleOverview } from "./ConsoleOverview";
 import {
   LayoutDashboard,
   PhoneCall,
@@ -20,7 +20,6 @@ import {
   BarChart3,
   CreditCard,
   ShieldCheck,
-  Activity,
   ArrowRight,
   Sun,
   Moon,
@@ -301,233 +300,7 @@ export const InteractiveConsoleDashboard: React.FC<
               VIEW 1: OVERVIEW TAB
              ======================================================== */}
           {activeTab === "overview" && (
-            <div className="space-y-8 animate-in fade-in duration-200">
-              {/* Header */}
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-bold text-[#F1F5F9]">
-                  Codos Console Overview
-                </h1>
-                <p className="text-xs sm:text-sm text-[#F1F5F9]/75 mt-1">
-                  Real-time status of your subscribed voice agents and Sky Beak LLM instances.
-                </p>
-              </div>
-
-              {/* Key Metrics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
-                    <span>Active Voice Calls</span>
-                    <PhoneCall className="w-4 h-4 text-[#14B8A6]" />
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-                    38
-                  </div>
-                  <div className="text-[11px] text-[#14B8A6] font-medium flex items-center gap-1">
-                    <span>↑ 14% vs last hour</span>
-                    <span className="text-[#F1F5F9]/40">•</span>
-                    <span>72ms latency</span>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
-                    <span>Sky Beak LLM Tokens</span>
-                    <BrainCircuit className="w-4 h-4 text-[#14B8A6]" />
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-                    14.2M
-                  </div>
-                  <div className="text-[11px] text-[#14B8A6] font-medium flex items-center gap-1">
-                    <span>42% Prompt Cached</span>
-                    <span className="text-[#F1F5F9]/40">•</span>
-                    <span>-$48.20 saved</span>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-2">
-                  <div className="flex items-center justify-between text-xs text-[#F1F5F9]/75 font-medium">
-                    <span>Monthly Consolidated Spend</span>
-                    <CreditCard className="w-4 h-4 text-[#14B8A6]" />
-                  </div>
-                  <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-                    $380.40
-                  </div>
-                  <div className="text-[11px] text-[#F1F5F9]/70 font-medium">
-                    Budget: $2,500.00 (15.2% utilized)
-                  </div>
-                </div>
-              </div>
-
-              {/* Subscribed Services Management Grid */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-[#F1F5F9]">
-                    Subscribed Platform Services
-                  </h2>
-                  <span className="text-xs font-semibold text-[#14B8A6]">
-                    2 of 2 Active
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Service 1 Box */}
-                  <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-white p-1 overflow-hidden shadow border border-black/10">
-                            <Image
-                              src="/assets/call-colleague-logo.jpg"
-                              alt="Call Colleague Logo"
-                              width={40}
-                              height={40}
-                              className="object-contain w-full h-full"
-                            />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-bold text-[#F1F5F9]">
-                              Call Colleague
-                            </h3>
-                            <span className="text-[10px] text-[#14B8A6] font-mono font-semibold">
-                              4 Agents Provisioned
-                            </span>
-                          </div>
-                        </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isLightTheme ? "bg-[#14213D]" : "bg-[#14B8A6]"
-                          }`}
-                        />
-                      </div>
-                      <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                        Autonomous voice telephony agent handling inbound support and outbound scheduling.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => selectTab("voice")}
-                      className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Configure Voice Colleague</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Service 2 Box */}
-                  <div className="p-5 rounded-2xl glass-panel border border-[#F1F5F9]/12 space-y-4 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-10 h-10 rounded-xl bg-white p-1 overflow-hidden shadow border border-black/10">
-                            <Image
-                              src="/assets/sky-beak-llm-logo.jpg"
-                              alt="Sky Beak LLM Logo"
-                              width={40}
-                              height={40}
-                              className="object-contain w-full h-full"
-                            />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-bold text-[#F1F5F9]">
-                              Sky Beak LLM
-                            </h3>
-                            <span className="text-[10px] text-[#14B8A6] font-mono font-semibold">
-                              Multi-Model Active
-                            </span>
-                          </div>
-                        </div>
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full ${
-                            isLightTheme ? "bg-[#14213D]" : "bg-[#14B8A6]"
-                          }`}
-                        />
-                      </div>
-                      <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                        Dynamic prompt routing across Claude, GPT-4o, and Gemini with auto-failover.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => selectTab("llm")}
-                      className="codos-cta-btn w-full py-2.5 rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] text-[#0F172A] text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <span>Open Sky Beak LLM</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Live Request Stream / Real-Time Audit Log */}
-              <div className="rounded-2xl glass-panel p-5 border border-[#F1F5F9]/12 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-[#14B8A6]" />
-                    <h3 className="text-sm font-bold text-[#F1F5F9]">
-                      Live Unified Stream
-                    </h3>
-                  </div>
-                  <span className="text-[10px] text-[#F1F5F9]/60 font-mono">
-                    Auto-refreshing • WebSocket connected
-                  </span>
-                </div>
-
-                <div className="space-y-2 font-mono text-xs">
-                  <div
-                    className={`p-2.5 rounded-xl flex items-center justify-between border ${
-                      isLightTheme
-                        ? "bg-[#FFFFFF] border-[#0B0B0C]/12 text-[#0B0B0C]"
-                        : "bg-black/40 border-white/5 text-[#F1F5F9]/85"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#14B8A6] font-bold">[200 OK]</span>
-                      <span className="font-semibold">POST</span>
-                      <span>/v1/voice/colleague/dispatch</span>
-                    </div>
-                    <span className="text-[#F1F5F9]/60 text-[10px]">
-                      14ms • US-East
-                    </span>
-                  </div>
-
-                  <div
-                    className={`p-2.5 rounded-xl flex items-center justify-between border ${
-                      isLightTheme
-                        ? "bg-[#FFFFFF] border-[#0B0B0C]/12 text-[#0B0B0C]"
-                        : "bg-black/40 border-white/5 text-[#F1F5F9]/85"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#14B8A6] font-bold">
-                        [CACHE HIT]
-                      </span>
-                      <span className="font-semibold">Sky Beak LLM</span>
-                      <span>claude-3-5-sonnet → cached response</span>
-                    </div>
-                    <span className="text-[#F1F5F9]/60 text-[10px]">
-                      62ms • -45% cost
-                    </span>
-                  </div>
-
-                  <div
-                    className={`p-2.5 rounded-xl flex items-center justify-between border ${
-                      isLightTheme
-                        ? "bg-[#FFFFFF] border-[#0B0B0C]/12 text-[#0B0B0C]"
-                        : "bg-black/40 border-white/5 text-[#F1F5F9]/85"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="text-[#14B8A6] font-bold">
-                        [CALL CONNECT]
-                      </span>
-                      <span className="font-semibold">Call Colleague</span>
-                      <span>Inbound SIP Trunk #420-CODO • Eleanor persona</span>
-                    </div>
-                    <span className="text-[#F1F5F9]/60 text-[10px]">
-                      72ms • 99.4% CSAT
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ConsoleOverview isLightTheme={isLightTheme} onSelectTab={selectTab} />
           )}
 
           {activeTab === "profile" && (

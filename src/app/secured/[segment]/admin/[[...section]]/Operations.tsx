@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAdminSession } from "../AdminShell";
 import { AdminSelect } from "../AdminSelect";
@@ -23,8 +24,12 @@ import {
   RefreshCw,
   ArrowRight,
   ChevronRight,
+  ChevronDown,
+  CreditCard,
+  SlidersHorizontal,
+  KeyRound,
 } from "lucide-react";
-import { api, VerificationExpired, type Staff } from "../adminApi";
+import { api, VerificationExpired } from "../adminApi";
 import { canView, groups } from "./navigation";
 import StaffAccounts from "../StaffAccounts";
 import CustomerDirectory, { type DirectoryCustomer as Customer } from "./CustomerDirectory";
@@ -85,7 +90,6 @@ function AuthorizedOperations({root,section}:OperationsProps) {
   const [review,setReview]=useState<{payload:Record<string,unknown>;fields:{label:string;value:string}[];form:HTMLFormElement}>();
   const [receipt,setReceipt]=useState<{id:number;date:string;fields:{label:string;value:string}[]}>();
 
-  const router=useRouter();
   const params=useSearchParams();
   const workspace=["customers","payments","topups","refunds","subscriptions","invoices"].includes(section);
   const actionNames:Record<string,string>={payment:"Record payment",topup:"Add paid top-up",promo:"Grant promotional units",refund:"Record refund",note:"Add internal note",activate:"Reactivate account",suspend:"Suspend account",subscription:"Manage subscription",invoice:"Record invoice",earned:"Record earned revenue",expense:"Add expense",snapshot:"Record balance snapshot"};
@@ -455,10 +459,58 @@ function AuthorizedOperations({root,section}:OperationsProps) {
         {detailError?<p role="alert">Customer balances unavailable. <button type="button" onClick={()=>{setDetailErrorUid(undefined);reload(v=>v+1)}}>Retry balance refresh</button></p>:<div className="ops-balances">{[
           ["minutes","call_colleague","Voice minutes","Add minutes"],["tokens","skybeak","SkyBeak tokens","Add tokens"],["prepaidCents","marketplace","Marketplace credits","Add credits"]
         ].map(([key,id,label,cta])=>{const value=selected.balances?.[key];return <div key={key}><small>{label}</small><strong>{value===undefined?<span className="ops-skel ops-skel-balance" aria-label={`Loading ${label}`}/>:value===null?"Unconfigured":key==="prepaidCents"?money(value):value.toLocaleString()}</strong>{owner&&!review&&<button type="button" disabled={!summary?.writes} onClick={()=>begin("topup",id)}>{cta}</button>}</div>})}</div>}
-        <Link className="ops-inline-link" href={auditHref({customer:selected.id})}>View customer history <ArrowRight size={14} aria-hidden="true"/></Link>
-        {!review&&(owner||staff.permission==="support")&&<div className="ops-actions">{owner&&<button type="button" className="ops-btn-primary" disabled={!summary?.writes} onClick={()=>begin(section==="finance"?"earned":"payment")}>{section==="finance"?"Record earned revenue":"Record payment"}</button>}
-        {owner&&<details><summary>More payment actions</summary>{(section==="finance"?["payment","promo","refund","invoice"]:["promo","refund","invoice","earned"]).map(a=><button type="button" key={a} disabled={!summary?.writes} onClick={()=>begin(a)}>{actionNames[a]}</button>)}</details>}
-        <details><summary>Manage account</summary>{[...(owner?["subscription"]:[]),"note",selected.account_status==="suspended"?"activate":"suspend"].map(a=><button type="button" key={a} onClick={()=>begin(a)}>{actionNames[a]}</button>)}</details></div>}
+        {!review&&(()=>{
+          const paymentActions=section==="finance"?["payment","promo","refund","invoice"]:["promo","refund","invoice","earned"];
+          const accountActions=[...(owner?["subscription"]:[]),"note",selected.account_status==="suspended"?"activate":"suspend"];
+          return <div className="ops-actions">
+            <div className="ops-actions-bar">
+              {owner?<button type="button" className="ops-btn-primary" disabled={!summary?.writes} onClick={()=>begin(section==="finance"?"earned":"payment")}><Plus size={15} aria-hidden="true"/>{section==="finance"?"Record earned revenue":"Record payment"}</button>:<span/>}
+              <Link className="ops-inline-link" href={auditHref({customer:selected.id})}>View customer history <ArrowRight size={14} aria-hidden="true"/></Link>
+            </div>
+            {(owner||staff.permission==="support")&&<>
+              {owner&&<details className="ops-disclosure">
+                <summary>
+                  <span className="ops-disclosure-lead">
+                    <span className="ops-disclosure-icon" aria-hidden="true"><CreditCard size={16}/></span>
+                    <span className="ops-disclosure-copy">
+                      <span className="ops-disclosure-title">More payment actions</span>
+                      <span className="ops-disclosure-desc">{section==="finance"?"Payments, promotional units, refunds, and invoices":"Promotional units, refunds, invoices, and earned revenue"}</span>
+                    </span>
+                  </span>
+                  <span className="ops-disclosure-trail">
+                    <span className="ops-disclosure-count">{paymentActions.length} actions</span>
+                    <ChevronDown size={16} className="ops-disclosure-chevron" aria-hidden="true"/>
+                  </span>
+                </summary>
+                <div className="ops-disclosure-body">
+                  <div className="ops-action-grid">
+                    {paymentActions.map(a=><button type="button" key={a} className={a==="refund"?"ops-btn-danger":undefined} disabled={!summary?.writes} onClick={()=>begin(a)}>{actionNames[a]}</button>)}
+                  </div>
+                </div>
+              </details>}
+              <details className="ops-disclosure">
+                <summary>
+                  <span className="ops-disclosure-lead">
+                    <span className="ops-disclosure-icon" aria-hidden="true"><SlidersHorizontal size={16}/></span>
+                    <span className="ops-disclosure-copy">
+                      <span className="ops-disclosure-title">Manage account</span>
+                      <span className="ops-disclosure-desc">Subscriptions, internal notes, and account access</span>
+                    </span>
+                  </span>
+                  <span className="ops-disclosure-trail">
+                    <span className="ops-disclosure-count">{accountActions.length} actions</span>
+                    <ChevronDown size={16} className="ops-disclosure-chevron" aria-hidden="true"/>
+                  </span>
+                </summary>
+                <div className="ops-disclosure-body">
+                  <div className="ops-action-grid">
+                    {accountActions.map(a=><button type="button" key={a} className={a==="suspend"?"ops-btn-danger":undefined} onClick={()=>begin(a)}>{actionNames[a]}</button>)}
+                  </div>
+                </div>
+              </details>
+            </>}
+          </div>;
+        })()}
         {isDetailView&&error&&!review&&<p role="alert">{error} {error.includes("verify")&&<Link href={root+"/login"}>Verify your identity</Link>}</p>}{isDetailView&&notice&&receipt&&<p role="status" tabIndex={-1} ref={focusStep}>{notice} · {receipt.fields.slice(0,5).map(f=>f.label+": "+f.value).join(" · ")} <Link href={auditHref({customer:selected.id,date:receipt.date,hash:"entry-"+receipt.id})}>View audit entry</Link></p>}</section>}
       {((isDetailView&&editing)||isGlobalEdit)&&(owner||staff.permission==="support")&&<section hidden={!!review}><h3 key={action} tabIndex={-1} ref={focusStep}>{actionNames[action]||"Record activity"}</h3>
         <form key={(uid||section)+action+service} onSubmit={submit}>
@@ -510,8 +562,19 @@ function AuthenticatorSetup({setup,csrf="",root,onCancel,endpoint="session/setup
     <button onClick={()=>window.location.assign(root+"/login")}>Saved — Sign in with a fresh code</button></section>;
   return <form className="ops-login" onSubmit={confirm}><h2>Set up authenticator</h2>
     <p>Scan this code in your authenticator app.</p>
-    <img width={224} height={224} style={{background:"white"}} src={setup.qr} alt="Authenticator enrollment QR code"/>
-    <details><summary>Enter setup key manually</summary><code style={{overflowWrap:"anywhere"}}>{setup.key}</code></details>
+    <Image width={224} height={224} unoptimized style={{background:"white"}} src={setup.qr} alt="Authenticator enrollment QR code"/>
+    <details className="ops-disclosure ops-disclosure-compact">
+      <summary>
+        <span className="ops-disclosure-lead" style={{gap:"8px"}}>
+          <KeyRound size={14} aria-hidden="true" style={{color:"var(--brand)"}}/>
+          <span>Enter setup key manually</span>
+        </span>
+        <ChevronDown size={14} className="ops-disclosure-chevron" aria-hidden="true"/>
+      </summary>
+      <div className="ops-disclosure-body">
+        <code className="ops-code-box">{setup.key}</code>
+      </div>
+    </details>
     <label>Six-digit code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/></label>
     {error&&<p role="alert">{error}</p>}<button disabled={busy}>Confirm setup</button><button type="button" disabled={busy} onClick={onCancel}>Cancel</button></form>;
 }
@@ -546,7 +609,12 @@ function AdminLogin({root}:{root:string}) {
   const [staffToken,setStaffToken]=useState("");
   useEffect(()=>{
     const token=new URLSearchParams(window.location.hash.slice(1)).get("invite");
-    if(token){setStaffToken(token);window.history.replaceState(null,"",window.location.pathname)}
+    if(token){
+      // Capture the invitation after hydration before removing it from browser history.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setStaffToken(token);
+      window.history.replaceState(null,"",window.location.pathname);
+    }
   },[]);
   if(staffToken){
     if(setup)return <AuthenticatorSetup root={root} setup={setup} endpoint="staff-management/confirm" onCancel={()=>setSetup(undefined)}/>;

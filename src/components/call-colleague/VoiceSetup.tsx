@@ -1137,6 +1137,15 @@ export const Step6CalendarAndPhone: React.FC = () => {
       (ccSub?.status === "active" && ccSub.plan === selectedBackendPlan)
   );
 
+  const awaitingPayment = ccSub?.status === "pending_billing" && ccSub.plan === selectedBackendPlan;
+  useEffect(() => {
+    if (!awaitingPayment) return;
+    const check = () => { if (!document.hidden) void refresh().catch(() => {}); };
+    const timer = window.setInterval(check, 15000);
+    window.addEventListener("focus", check);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", check); };
+  }, [awaitingPayment, refresh]);
+
   const handleProvisionConfirm = async () => {
     setShowCheckout(false);
     setIsProvisioning(true);
@@ -2082,9 +2091,11 @@ export const Step6CalendarAndPhone: React.FC = () => {
           <div className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{provisionError}</span>
-            <button type="button" onClick={() => provisionErrorNeedsAuth ? setShowAuth(true) : startCheckout()} className="ml-auto shrink-0 underline">{provisionErrorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button>
+            <button type="button" onClick={() => provisionErrorNeedsAuth ? setShowAuth(true) : canDeployLive ? handleProvisionConfirm() : startCheckout()} className="ml-auto shrink-0 underline">{provisionErrorNeedsAuth ? "Login / Sign Up to Save" : canDeployLive ? "Retry deployment" : "Retry checkout"}</button>
           </div>
         )}
+        {awaitingPayment && <p role="status" className="mt-4 text-sm text-amber-200">Your setup is saved. Waiting for payment confirmation. This page checks automatically.</p>}
+        {canDeployLive && <p className="mt-4 text-sm text-teal-200">Your plan is ready. Deploy your saved agent to place a test call.</p>}
         {checkoutNotice && <p role="status" className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">{checkoutNotice}</p>}
 
         {authLoading && <p role="status" className="mt-4 text-xs text-slate-400">Checking your session…</p>}

@@ -82,7 +82,7 @@ function BalanceMenu({ service }: Props) {
         event.currentTarget.querySelector("summary")?.focus();
       }
     }}>
-      <summary className="glass-panel flex cursor-pointer list-none items-center gap-2 rounded-full px-3 py-2 font-semibold" aria-label="Service balances">
+      <summary className="glass-panel flex cursor-pointer list-none items-center gap-2 whitespace-nowrap shrink-0 rounded-full px-3 py-2 font-semibold" aria-label="Service balances">
         <Wallet size={15} className="text-teal-500" />
         <span className="hidden sm:inline">{service ? services[service] + " " + format(service) : "Balances"}</span>
       </summary>

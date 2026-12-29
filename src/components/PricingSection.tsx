@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Sparkles, ArrowRight } from "lucide-react";
+import { Check, ArrowRight } from "lucide-react";
 import { ScrollCloudReveal } from "./ScrollCloudReveal";
 
 export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({

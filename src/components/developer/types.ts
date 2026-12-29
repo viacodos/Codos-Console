@@ -27,7 +27,7 @@ export interface DeveloperProfile {
   website?: string;
   supportContact?: string;
   payoutMethod: "bank" | "stripe" | "paypal" | "none";
-  payoutDetails?: Record<string, any>;
+  payoutDetails?: Record<string, unknown>;
   status: "unregistered" | "pending" | "approved" | "rejected" | "suspended";
   reviewNotes?: string;
   submittedAt?: string;
@@ -156,7 +156,7 @@ export interface AuditLogEntry {
   timestamp: string; // ISO string
   actor: string; // user or system
   action: string;
-  details?: Record<string, any>;
+  details?: Record<string, unknown>;
 }
 export interface DeveloperNotification {
   id: string;

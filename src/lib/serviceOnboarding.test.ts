@@ -7,7 +7,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe("service onboarding", () => {
   it("records the selected plan without calling any payment endpoint", async () => {
-    const request = vi.fn(async (_path: string, _init?: RequestInit) => json({ subscription: {
+    const request = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async () => json({ subscription: {
       service_type: "skybeak", plan: "pro", status: "pending_billing",
     } }));
     await expect(saveServiceSelection(request, "skybeak", "pro")).resolves.toEqual({
@@ -18,7 +18,7 @@ describe("service onboarding", () => {
   });
 
   it("saves Call Colleague setup separately from the plan", async () => {
-    const request = vi.fn(async (_path: string, _init?: RequestInit) => json({ status: "saved" }));
+    const request = vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(async () => json({ status: "saved" }));
     await saveCallColleagueDraft(request, { businessName: "Example", planTier: "starter" });
     expect(request.mock.calls).toHaveLength(1);
     expect(request.mock.calls[0][0]).toBe("/users/me/call-colleague-draft");

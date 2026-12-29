@@ -6,11 +6,7 @@ import type {
   DeveloperProfile,
   ApiSubmissionPayload,
   ModelSubmissionPayload,
-  SubmissionStatus,
 } from "./types";
-
-// ------------------- Helper -------------------
-const now = () => new Date().toISOString();
 
 // ------------------- Mock Profile -------------------
 export const getMockProfile = (devId: string): DeveloperProfile => ({
@@ -75,6 +71,7 @@ export const getMockApis = (devId: string): ApiSubmissionPayload[] => [
 ];
 
 export const getMockApiById = (apiId: string): ApiSubmissionPayload => {
+  void apiId;
   // For demo purposes we ignore apiId and return the sample.
   return { ...sampleApi };
 };
@@ -147,5 +144,6 @@ export const getMockModels = (devId: string): ModelSubmissionPayload[] => [
 ];
 
 export const getMockModelById = (modelId: string): ModelSubmissionPayload => {
+  void modelId;
   return { ...sampleModel };
 };

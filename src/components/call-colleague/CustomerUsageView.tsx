@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { CheckCircle2, Building2, Clock, DollarSign, TrendingUp, Search, User, RefreshCw, Plus, ShieldCheck, AlertCircle, BarChart3, Download } from "lucide-react";
+import { CheckCircle2, Building2, Clock, DollarSign, TrendingUp, Search, RefreshCw, Plus, ShieldCheck, AlertCircle, BarChart3, Download } from "lucide-react";
 import { api } from "./hooks";
 import { useAdminStore } from "./CallColleagueContext";
 import { CallColleagueSubscriptionRow, CustomerUsageSummary, PlatformUsageSummary } from "./types";

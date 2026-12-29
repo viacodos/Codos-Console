@@ -2,11 +2,11 @@
 
 import React, { useState } from "react";
 import { Clock, Search, Calendar, User, Send, XCircle, RefreshCw } from "lucide-react";
-import { api, ccAuthFetch } from "./hooks";
+import { ccAuthFetch } from "./hooks";
 import { ViewAllButton } from "./ViewAllButton";
 import { useAdminStore } from "./CallColleagueContext";
 import { AppointmentItem } from "./types";
-import { Card, Button, Badge, Input, Select, Modal, Pagination } from "./ui";
+import { Card, Button, Badge, Input, Modal, Pagination } from "./ui";
 
 interface BookingsManagerProps {
   limit?: number;

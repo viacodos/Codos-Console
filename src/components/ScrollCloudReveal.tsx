@@ -37,8 +37,6 @@ export const ScrollCloudReveal: React.FC<ScrollCloudRevealProps> = ({
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     if (immediateOnMount) {
-      setIsVisible(true);
-      setShimmerActive(true);
       timer = setTimeout(() => {
         setShimmerActive(false);
       }, 1250 + delayMs);
@@ -73,7 +71,7 @@ export const ScrollCloudReveal: React.FC<ScrollCloudRevealProps> = ({
       if (timer) clearTimeout(timer);
       observer.disconnect();
     };
-  }, [delayMs, threshold]);
+  }, [delayMs, threshold, immediateOnMount]);
 
   const getInitialTransform = () => {
     if (isVisible) return "translate3d(0px, 0px, 0px) scale(1)";

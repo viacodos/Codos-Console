@@ -4,7 +4,6 @@ import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import { ScrollCloudReveal } from "./ScrollCloudReveal";
 import {
-  BrainCircuit,
   Volume2,
   Play,
   Pause,
@@ -13,7 +12,6 @@ import {
   Activity,
   Sliders,
   Sparkles,
-  Layers,
   Network,
 } from "lucide-react";
 

@@ -10,10 +10,7 @@ import { UnifiedArchitecture } from "@/components/UnifiedArchitecture";
 import { PricingSection } from "@/components/PricingSection";
 import { SeoFooter } from "@/components/SeoFooter";
 import { InteractiveConsoleDashboard } from "@/components/InteractiveConsoleDashboard";
-import {
-  LandingScrollProgressAndClouds,
-  ScrollCloudReveal,
-} from "@/components/ScrollCloudReveal";
+import { LandingScrollProgressAndClouds } from "@/components/ScrollCloudReveal";
 
 export default function Home() {
   const router = useRouter();

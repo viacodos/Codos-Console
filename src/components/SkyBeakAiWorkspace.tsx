@@ -24,6 +24,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Code2,
   Copy,
@@ -36,6 +37,7 @@ import {
   PlusCircle,
   Send,
   ShoppingBag,
+  SlidersHorizontal,
   Sparkles,
   Stethoscope,
   Trash2,
@@ -231,7 +233,8 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
   const { user } = useAuth();
   const [general, setGeneral] = useState<CatalogModel[]>([]);
   const [industry, setIndustry] = useState<CatalogModel[]>([]);
-  const [models, setModels] = useState<ConfiguredModelItem[]>([]);
+  const [ownedModels, setOwnedModels] = useState<{ owner: string; list: ConfiguredModelItem[] }>();
+  const models = ownedModels && ownedModels.owner === user?.id ? ownedModels.list : [];
   const topRef = useRef<HTMLDivElement>(null);
 
   const [version, setVersion] = useState(0);
@@ -258,10 +261,8 @@ export const SkyBeakAiWorkspace: React.FC<SkyBeakAiWorkspaceProps> = ({ initialS
       .finally(() => alive && setLoaded(true));
     if (user) {
       skybeakApi.listModels()
-        .then((list) => alive && setModels(list))
+        .then((list) => alive && setOwnedModels({ owner: user.id, list }))
         .catch(() => alive && setError("Could not load your models. Retry."));
-    } else {
-      setModels([]);
     }
     return () => {
       alive = false;
@@ -611,10 +612,19 @@ function BaseScreen({
             <input value={name} onChange={(e) => setName(e.target.value)} className={cx(inputCls, "font-mono")} placeholder="e.g. acme-support-assistant" required />
             <span className="block text-[11px] text-[#F1F5F9]/60">Short and simple. You&apos;ll see it in My models.</span>
           </label>
-          <details className="rounded-xl border border-[#F1F5F9]/12 p-3">
-            <summary className="text-xs font-bold text-[#F1F5F9]/80 cursor-pointer">How it should behave (optional)</summary>
-            <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={cx(inputCls, "mt-3 text-xs")} />
-            <span className="block text-[11px] text-[#F1F5F9]/60 mt-1.5">Already filled in with a good default. Change it only if you want a different tone or rules.</span>
+          <details className="group rounded-xl border border-[#F1F5F9]/12 bg-[#0B1324]/50 hover:border-[#14B8A6]/40 open:border-[#14B8A6]/45 overflow-hidden transition-colors">
+            <summary className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden hover:bg-[#14B8A6]/5 transition-colors">
+              <span className="flex items-center gap-2.5 min-w-0">
+                <SlidersHorizontal className="w-4 h-4 shrink-0 text-[#14B8A6]" aria-hidden="true" />
+                <span className="text-xs font-bold text-[#F1F5F9]/90 truncate">How it should behave</span>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[#F1F5F9]/12 bg-[#F1F5F9]/5 text-[#F1F5F9]/60">Optional</span>
+              </span>
+              <ChevronDown className="w-4 h-4 shrink-0 text-[#F1F5F9]/60 transition-transform duration-200 group-open:rotate-180 group-open:text-[#14B8A6]" aria-hidden="true" />
+            </summary>
+            <div className="px-3.5 pb-3.5 pt-2.5 border-t border-[#F1F5F9]/10">
+              <textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} className={cx(inputCls, "text-xs")} />
+              <span className="block text-[11px] text-[#F1F5F9]/60 mt-1.5">Already filled in with a good default. Change it only if you want a different tone or rules.</span>
+            </div>
           </details>
           <Btn type="submit" loading={busy} className="w-full">
             Create model <ArrowRight className="w-4 h-4" />
@@ -707,18 +717,17 @@ function BuildScreen({
   const [picked, setPicked] = useState<string[]>([]);
   const [testing, setTesting] = useState(false);
   const [starting, setStarting] = useState(false);
-  const pollStarted = useRef<{ id: string; at: number } | null>(null);
+  const pendingDocuments = sources.some(source => source.source_type === "document" && source.status === "PENDING");
+  useEffect(() => {
+    if (!pendingDocuments) return;
+    const timer = window.setInterval(() => void reload(), 2500);
+    return () => window.clearInterval(timer);
+  }, [pendingDocuments, reload]);
 
   // Follow the generation job until it finishes
   useEffect(() => {
     if (!job || (job.status !== "QUEUED" && job.status !== "RUNNING")) return;
-    if (pollStarted.current?.id !== job.id) pollStarted.current = { id: job.id, at: Date.now() };
     const t = setInterval(async () => {
-      if (Date.now() - (pollStarted.current?.at ?? Date.now()) > 120000) {
-        clearInterval(t);
-        setJob((current) => current ? { ...current, status: "FAILED", error_message: "Generation timed out. Retry." } : current);
-        return;
-      }
       try {
         const j = await skybeakApi.getJobStatus(job.id);
         setJob(j);
@@ -734,7 +743,7 @@ function BuildScreen({
       }
     }, 1200);
     return () => clearInterval(t);
-  }, [job, setJob, reload, onChanged]);
+  }, [job, setJob, reload, onChanged, onError]);
 
   const upload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;

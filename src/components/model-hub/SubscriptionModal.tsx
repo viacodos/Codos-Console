@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import type { MarketplaceModel } from "./types";
 import { useAuth } from "@/context/AuthContext";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
-import { saveServiceSelection, needsAuthentication } from "@/lib/serviceOnboarding";
+import { backendApiV1Base, toAbsoluteApiUrl } from "@/lib/backendApiBase";
+import { buildModelHubSnippets, type ModelHubSnippetLanguage } from "@/lib/modelHubSnippets";
 
 interface Props {
   model: MarketplaceModel | null;
@@ -14,6 +15,11 @@ interface Props {
 }
 
 export default function SubscriptionModal({ model, open, onClose }: Props) {
+  if (!open || !model) return null;
+  return <OpenSubscription key={model.id} model={model} onClose={onClose} />;
+}
+
+function OpenSubscription({ model, onClose }: { model: MarketplaceModel; onClose: () => void }) {
   const [plan, setPlan] = useState("Pay-as-you-go");
   const [activatedPlan, setActivatedPlan] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -21,20 +27,9 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [errorNeedsAuth, setErrorNeedsAuth] = useState(false);
-  const { user, isAuthenticated, loading: authLoading, request, refresh } = useAuth();
-  const [language, setLanguage] = useState("cURL");
+  const { user, isAuthenticated, loading: authLoading, request } = useAuth();
+  const [language, setLanguage] = useState<ModelHubSnippetLanguage>("cURL");
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (open) {
-      setPlan("Pay-as-you-go");
-      setActivatedPlan(null);
-      setCheckoutReady(false);
-      setError("");
-      setErrorNeedsAuth(false);
-    }
-  }, [open, model?.id]);
-  if (!open || !model) return null;
-
   const planOptions = [
     { name: "Pay-as-you-go", price: model.priceDisplay },
     ...(model.plans ?? [])
@@ -44,12 +39,8 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
       ) === index)
       .map((item) => ({ name: item.name, price: item.price })),
   ];
-  const endpoint = `https://api.viacodos.com/v1/models/${model.slug}/invoke`;
-  const snippets: Record<string, string> = {
-    "cURL": `curl -X POST '${endpoint}' \\\n  -H 'Authorization: Bearer $CODOS_API_KEY' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"input":"Hello from CODOS"}'`,
-    Python: `import requests\n\nresponse = requests.post(\n  '${endpoint}',\n  headers={'Authorization': 'Bearer $CODOS_API_KEY'},\n  json={'input': 'Hello from CODOS'}\n)\nprint(response.json())`,
-    TypeScript: `const response = await fetch('${endpoint}', {\n  method: 'POST',\n  headers: {\n    Authorization: 'Bearer $CODOS_API_KEY',\n    'Content-Type': 'application/json'\n  },\n  body: JSON.stringify({ input: 'Hello from CODOS' })\n});\nconsole.log(await response.json());`,
-  };
+  const endpoint = toAbsoluteApiUrl(`${backendApiV1Base}/model-hub/${encodeURIComponent(model.id)}/invoke`);
+  const snippets = buildModelHubSnippets(endpoint, "Hello from CODOS");
 
   const copySnippet = async () => {
     await navigator.clipboard.writeText(snippets[language]);
@@ -66,12 +57,19 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
     if (!isAuthenticated || !user) { setAuthOpen(true); return; }
     setBusy(true); setError(""); setErrorNeedsAuth(false);
     try {
-      const selected = plan.toLowerCase().includes("enterprise") ? "enterprise" : plan.toLowerCase().includes("developer") ? "pro" : "starter";
-      const result = await saveServiceSelection(request, "skybeak", selected);
-      await refresh();
-      setActivatedPlan(result.status === "active" ? plan : "Pending billing");
+      const response = await request(`/model-hub/${encodeURIComponent(model.id)}/checkout`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: plan === "Pay-as-you-go" ? "pay_as_you_go" : "developer" }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setErrorNeedsAuth(response.status === 401);
+        throw new Error(typeof result.detail === "string" ? result.detail : "Checkout unavailable");
+      }
+      if (result.url) window.location.assign(result.url);
+      else if (result.active_plan) setActivatedPlan(result.active_plan === "developer" ? "Developer" : "Pay-as-you-go");
+      else throw new Error("Checkout unavailable");
     } catch (cause) {
-      setErrorNeedsAuth(needsAuthentication(cause));
       setError(cause instanceof Error ? cause.message : "Could not save your plan.");
     } finally { setBusy(false); }
   };
@@ -97,25 +95,26 @@ export default function SubscriptionModal({ model, open, onClose }: Props) {
         {authLoading && <p role="status" className="mt-4 text-xs text-[#CBD5E1]">Checking your session…</p>}
         {!authLoading && isAuthenticated && user && <p className="mt-4 text-xs text-[#CBD5E1]">Signed in as {user.full_name} ({user.email})</p>}
         {!authLoading && !isAuthenticated && <button type="button" onClick={() => setAuthOpen(true)} className="mt-4 text-xs font-semibold text-[#14B8A6] underline">Sign Up or Sign In to Continue</button>}
-        {checkoutReady && <p className="mt-3 text-xs text-[#CBD5E1]">Confirm {plan} for SkyBeak. Billing via Polar.sh will be enabled at launch.</p>}
+        {checkoutReady && <p className="mt-3 text-xs text-[#CBD5E1]">Confirm {plan} for {model.name}. This purchase grants access to this model only.</p>}
         <button disabled={busy || authLoading} onClick={checkoutReady ? complete : proceed} className="mt-4 w-full h-10 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60">
           <Check className="w-4 h-4" />{busy ? "Saving…" : checkoutReady ? "Confirm Plan & Continue" : "Continue"}
         </button>
-        {activatedPlan && <p role="status" className="mt-2 text-center text-xs text-[#14B8A6]">{activatedPlan === "Pending billing" ? "Plan saved. Billing via Polar.sh will be enabled at launch." : `${activatedPlan} is active.`}</p>}
+        {activatedPlan && <p role="status" className="mt-2 text-center text-xs text-[#14B8A6]">{activatedPlan} is active for {model.name}.</p>}
         {error && <div role="alert" className="mt-3 rounded-xl border border-rose-500/30 p-3 text-xs text-rose-300">{error} <button onClick={() => errorNeedsAuth ? setAuthOpen(true) : complete()} className="ml-2 underline">{errorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button></div>}
         <div className="mt-5">
           <div className="flex items-center justify-between mb-2">
             <div className="flex gap-1">
-              {["cURL", "Python", "TypeScript"].map((value) => (
+              {(["cURL", "Python", "TypeScript"] as ModelHubSnippetLanguage[]).map((value) => (
                 <button key={value} onClick={() => setLanguage(value)} className={`px-2.5 py-1.5 rounded-md text-[10px] ${language === value ? "bg-[#14B8A6]/20 text-[#14B8A6]" : "text-[#CBD5E1]"}`}>{value}</button>
               ))}
             </div>
             <button onClick={copySnippet} className="text-[10px] flex items-center gap-1 text-[#CBD5E1]">{copied ? <Check className="w-3 h-3 text-[#14B8A6]" /> : <Copy className="w-3 h-3" />}{copied ? "Copied" : "Copy"}</button>
           </div>
+          <p className="my-2 text-xs">Set CODOS_API_KEY to a SkyBeak key created for this base model.</p>
           <pre className="overflow-x-auto rounded-xl bg-[#090D16] border border-[#F1F5F9]/10 p-4 text-[11px] leading-relaxed text-[#CBD5E1]">{snippets[language]}</pre>
         </div>
       </div>
-      <ServiceAuthModal open={authOpen} serviceName="your SkyBeak plan" onClose={() => setAuthOpen(false)} onSuccess={() => setCheckoutReady(true)} />
+      <ServiceAuthModal open={authOpen} serviceName={model.name} onClose={() => setAuthOpen(false)} onSuccess={() => setCheckoutReady(true)} />
     </div>
   );
 }

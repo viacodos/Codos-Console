@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
-import { Copy, CheckCircle2, Sparkles, PhoneCall, PhoneForwarded, Clock, Play, Calendar, Send, Check, Mic, Briefcase, BookOpen, Smartphone, Plus, Trash2, Edit3, Lock, Square, AlertCircle, KeyRound, Radio } from "lucide-react";
+import { Copy, CheckCircle2, Sparkles, PhoneCall, PhoneForwarded, Clock, Play, Calendar, Mic, Briefcase, BookOpen, Smartphone, Plus, Trash2, Edit3, Lock, Square, AlertCircle, KeyRound, Radio } from "lucide-react";
 import { api, speakWithPersona, stopPersonaSpeech, useGoogleAuth } from "./hooks";
 import { useAdminStore } from "./CallColleagueContext";
 import { ServiceItem, DepartmentRoute, KnowledgeFAQ } from "./types";

@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@/context/AuthContext";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowUpRight, Braces, FileUp, Play } from "lucide-react";
@@ -11,6 +12,8 @@ interface Props {
 }
 
 export default function ModelPlayground({ model }: Props) {
+  const { request } = useAuth();
+  const [preview, setPreview] = useState(false);
   const [temperature, setTemperature] = useState(0.7);
   const [maxTokens, setMaxTokens] = useState(512);
   const [topP, setTopP] = useState(0.9);
@@ -23,7 +26,7 @@ export default function ModelPlayground({ model }: Props) {
   const [showJson, setShowJson] = useState(false);
   const [fileName, setFileName] = useState("");
   const [output, setOutput] = useState("");
-  const [latency, setLatency] = useState(model.avgLatencyMs);
+  const [latency, setLatency] = useState(0);
   const [tokens, setTokens] = useState(0);
   const isText = model.inputType === "Text";
   const rawProperties = model.inputSchema.properties;
@@ -39,7 +42,7 @@ export default function ModelPlayground({ model }: Props) {
     .filter(([, property]) => property !== null && typeof property === "object" && (property as Record<string, unknown>).format === "binary")
     .map(([name]) => name));
 
-  const runTest = () => {
+  const runTest = async () => {
     const missing = requiredInputs.filter((name) => {
       if (name === "prompt") return !prompt.trim();
       if (name === "systemPrompt" && model.providerType === "via_codos") return !systemPrompt.trim();
@@ -53,6 +56,26 @@ export default function ModelPlayground({ model }: Props) {
     }
     setIsRunning(true);
     setOutput("");
+    if (!preview) {
+      setTokens(0);
+      setLatency(0);
+      try {
+        const response = await request(`/model-hub/${encodeURIComponent(model.id)}/playground`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ input: prompt, system_prompt: systemPrompt, temperature, max_tokens: maxTokens, top_p: topP }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Inference unavailable");
+        setLatency(data.latency_ms);
+        setTokens(data.prompt_tokens + data.completion_tokens);
+        setOutput(data.reply);
+      } catch (cause) {
+        setOutput(cause instanceof Error ? cause.message : "Inference unavailable");
+      } finally {
+        setIsRunning(false);
+      }
+      return;
+    }
     window.setTimeout(() => {
       const elapsed = Math.max(model.avgLatencyMs, 180) + Math.round(Math.random() * 120);
       const used = isText ? Math.max(42, Math.round(prompt.length / 3.2)) : 0;
@@ -152,6 +175,7 @@ export default function ModelPlayground({ model }: Props) {
             })}
           </section>
         )}
+        <label className="block text-xs"><input type="checkbox" checked={preview} disabled={isRunning} onChange={event => { setPreview(event.target.checked); setOutput(""); }} /> Use simulated preview</label>
         <button onClick={runTest} disabled={isRunning} className="h-10 px-4 rounded-xl bg-[#14B8A6] text-[#0F172A] text-xs font-bold flex items-center gap-2 disabled:opacity-60">
           {isRunning ? "Running test..." : <><Play className="w-4 h-4" />Run Test</>}
         </button>
@@ -172,9 +196,9 @@ export default function ModelPlayground({ model }: Props) {
           ) : (
             <div className="h-28 flex items-center justify-center text-xs text-[#CBD5E1]/60">Run a test to inspect the response.</div>
           )}
-          {output && (
+          {output && (latency > 0 || tokens > 0) && (
             <div className="mt-4 pt-3 border-t border-[#F1F5F9]/10 flex gap-4 text-[10px] font-mono text-[#CBD5E1]">
-              <span>{latency} ms latency</span><span>{tokens || 1} tokens / estimate</span>
+              <span>{latency} ms latency</span><span>{tokens} tokens{preview ? " (estimate)" : ""}</span>
             </div>
           )}
         </div>

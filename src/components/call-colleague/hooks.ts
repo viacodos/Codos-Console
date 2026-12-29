@@ -444,6 +444,49 @@ export function ccAuthFetch(
   });
 }
 
+async function ccAdminFetch(
+  input: RequestInfo | URL,
+  init: RequestInit = {}
+): Promise<Response> {
+  const headers = getCcAuthHeaders(init.headers);
+  const method = (init.method || "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD" && !headers["X-CSRF"]) {
+    const sessionRes = await fetch(`${API_BASE_URL}/admin/session`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (sessionRes.ok) {
+      const sessionData = (await sessionRes.json().catch(() => ({}))) as {
+        csrf?: string;
+      };
+      if (sessionData.csrf) {
+        headers["X-CSRF"] = sessionData.csrf;
+      }
+    }
+  }
+  return callColleagueFetch(input, {
+    ...init,
+    credentials: "include",
+    headers,
+  });
+}
+
+async function readApiError(
+  response: Response,
+  fallback: string
+): Promise<string> {
+  const err = (await response.json().catch(() => ({}))) as {
+    detail?: string;
+  };
+  if (typeof err.detail === "string" && err.detail.trim()) {
+    return err.detail;
+  }
+  if (response.status === 401 || response.status === 404) {
+    return "Admin MFA session required. Sign in to the Admin Panel and refresh.";
+  }
+  return fallback;
+}
+
 export const api = {
   openBilling: async (
     action: "checkout" | "recharge" | "portal",
@@ -655,9 +698,17 @@ export const api = {
     month?: string
   ): Promise<import("./types").PlatformUsageSummary> => {
     const qs = month ? `?month=${encodeURIComponent(month)}` : "";
-    const response = await ccAuthFetch(`${API_BASE_URL}/usage/summary${qs}`);
+    const response = await ccAdminFetch(
+      `${API_BASE_URL}/admin/call-colleague/usage/summary${qs}`,
+      { cache: "no-store" }
+    );
     if (!response.ok) {
-      throw new Error("Failed to load platform customer usage summary.");
+      throw new Error(
+        await readApiError(
+          response,
+          "Failed to load platform customer usage summary."
+        )
+      );
     }
     return response.json();
   },
@@ -723,11 +774,17 @@ export const api = {
   listCallColleagueSubscriptions: async (): Promise<{
     subscriptions: import("./types").CallColleagueSubscriptionRow[];
   }> => {
-    const response = await ccAuthFetch(
-      `${API_BASE_URL}/call-colleague/subscriptions`
+    const response = await ccAdminFetch(
+      `${API_BASE_URL}/admin/call-colleague/subscriptions`,
+      { cache: "no-store" }
     );
     if (!response.ok) {
-      throw new Error("Failed to load Call Colleague subscriptions.");
+      throw new Error(
+        await readApiError(
+          response,
+          "Failed to load Call Colleague subscriptions."
+        )
+      );
     }
     return response.json();
   },
@@ -753,8 +810,8 @@ export const api = {
       error?: string;
     } | null;
   }> => {
-    const response = await ccAuthFetch(
-      `${API_BASE_URL}/call-colleague/subscriptions/${encodeURIComponent(userId)}`,
+    const response = await ccAdminFetch(
+      `${API_BASE_URL}/admin/call-colleague/subscriptions/${encodeURIComponent(userId)}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -762,10 +819,9 @@ export const api = {
       }
     );
     if (!response.ok) {
-      const err = (await response.json().catch(() => ({}))) as {
-        detail?: string;
-      };
-      throw new Error(err.detail || "Failed to update subscription status.");
+      throw new Error(
+        await readApiError(response, "Failed to update subscription status.")
+      );
     }
     return response.json();
   },
