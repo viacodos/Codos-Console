@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.database import _build_async_db_config
 from app.core.security import decrypt_secret
+from app.rag.database_destination import validate_database_destination
 
 
 @dataclass
@@ -222,6 +223,7 @@ async def query_saved_postgres(encrypted_uri: str, selected_tables: list[str] | 
     if not _database_topic(question, selected_tables):
         return None
     raw_uri = decrypt_secret(encrypted_uri)
+    validate_database_destination(raw_uri)
     url, connect_args = _build_async_db_config(raw_uri)
     if not url.startswith("postgresql+asyncpg://"):
         return None

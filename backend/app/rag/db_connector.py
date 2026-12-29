@@ -1,4 +1,5 @@
 import asyncio
+from app.rag.database_destination import validate_database_destination
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.database import _build_async_db_config
@@ -26,6 +27,7 @@ def _normalize_sync_uri(connection_uri: str) -> str:
 
 async def test_and_inspect_external_db(connection_uri: str) -> dict:
     """Inspect the public schema independently of model loading or indexing."""
+    validate_database_destination(connection_uri)
     if connection_uri.strip().startswith(("postgres://", "postgresql://", "postgresql+asyncpg://")):
         url, connect_args = _build_async_db_config(connection_uri)
         engine = create_async_engine(url, pool_pre_ping=True, pool_recycle=240,
@@ -95,6 +97,7 @@ async def extract_rows_from_external_db(
     into structured text passages ready for vector embedding alongside uploaded documents.
     """
     raw_uri = decrypt_secret(encrypted_uri)
+    validate_database_destination(raw_uri)
 
     def _fetch():
         sync_uri = _normalize_sync_uri(raw_uri)

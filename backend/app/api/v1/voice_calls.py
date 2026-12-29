@@ -1,11 +1,9 @@
 from datetime import datetime, timezone
 import json
 import math
-import random
 import secrets
-import time
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
@@ -14,10 +12,10 @@ from app.services.voice_access import active_tier
 from app.core.database import get_db
 from app.core.security import get_current_active_user
 from app.models.user import User
-from app.models.call_colleague import CcAppointment, CcCallLog, CcTenant
+from app.models.call_colleague import CcCallLog, CcTenant
 from app.services import booking_tools
 from app.services.vapi_service import fetch_vapi_calls
-from app.api.v1.voice_common import _enforce_post_call_quota, _find_tenant, _get_accessible_tenant_ids, _is_admin, _require_tenant_access, _resolve_month_bounds, _serialize_appointment, _serialize_call, _tenant_load_options
+from app.api.v1.voice_common import _enforce_post_call_quota, _find_tenant, _get_accessible_tenant_ids, _is_admin, _require_tenant_access, _resolve_month_bounds, _serialize_call, _tenant_load_options
 
 router = APIRouter(tags=["CallColleague.ai"])
 
@@ -483,93 +481,3 @@ async def list_calls(
         stmt = stmt.where(CcCallLog.tenant_id.in_(owned_ids))
     res = await db.execute(stmt)
     return {"calls": [_serialize_call(c) for c in res.scalars().all()]}
-
-
-@router.post("/calls", status_code=status.HTTP_201_CREATED)
-async def simulate_call(
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_active_user),
-):
-    if settings.cc_live:
-        raise HTTPException(403, "Simulations are only available in development")
-    body = await request.json() if await request.body() else {}
-    requested_tid = (body.get("tenantId") or "").strip() or None
-    if requested_tid:
-        tenant = await _require_tenant_access(db, requested_tid, user)
-    else:
-        stmt = select(CcTenant).options(*_tenant_load_options())
-        if not _is_admin(user):
-            stmt = stmt.where(
-                CcTenant.user_id == user.id
-            )
-        first_res = await db.execute(stmt.order_by(CcTenant.created_at.desc()).limit(1))
-        tenant = first_res.scalar_one_or_none()
-    if not tenant:
-        raise HTTPException(status_code=404, detail="No tenant found")
-
-    first_srv = tenant.services[0] if tenant.services else None
-    srv_name = first_srv.name if first_srv else "Consultation"
-    srv_price = float(first_srv.price) if first_srv else 85.0
-    srv_dur = first_srv.duration_minutes if first_srv else 45
-    srv_staff = (first_srv.staff_member if first_srv else None) or "Lead Specialist"
-
-    caller = random.choice(
-        ["Olivia Rodrigo", "Liam Neeson", "Noah Patel", "Emma Stone", "Lucas Gray"]
-    )
-    phone = f"+1 (555) {random.randint(200, 899)}-{random.randint(1000, 9999)}"
-    now_ms = int(time.time() * 1000)
-
-    new_call = CcCallLog(
-        id=f"call_{now_ms}",
-        tenant_id=tenant.id,
-        vapi_call_id=f"call_{now_ms}",
-        caller_name=caller,
-        caller_phone=phone,
-        timestamp_label="Just now",
-        duration="1m 24s",
-        duration_seconds=84,
-        billed_minutes=2,
-        estimated_cost_usd=round(2 * WHOLESALE_VOICE_COST_PER_MIN, 4),
-        status="booked",
-        sentiment="positive",
-        service_requested=f"{srv_name} (${int(srv_price)})",
-        summary=(
-            f"Live simulated call: {caller} inquired about {srv_name}. "
-            f"AI confirmed Tomorrow at 2:00 PM with {srv_staff} and sent SMS confirmation."
-        ),
-        transcript=[
-            {
-                "role": "agent",
-                "text": f"Hi! Thank you for calling {tenant.business_name}. This is {tenant.voice_persona.get('name', 'Sophia')}. How can I help you today?",
-            },
-            {
-                "role": "user",
-                "text": f"Hi! I'd like to book {srv_name} for tomorrow afternoon if possible.",
-            },
-            {
-                "role": "agent",
-                "text": f"All set, {caller}! You are confirmed for tomorrow at 2:00 PM with {srv_staff}. I've sent an SMS reminder to {phone}.",
-            },
-        ],
-    )
-
-    new_appt = CcAppointment(
-        id=f"apt_{now_ms}",
-        tenant_id=tenant.id,
-        client_name=caller,
-        client_phone=phone,
-        service_name=srv_name,
-        staff_member=srv_staff,
-        date_time="Tomorrow, 2:00 PM",
-        duration_minutes=srv_dur,
-        price=srv_price,
-        status="confirmed",
-        booked_via="AI Voice Receptionist",
-    )
-
-    db.add(new_call)
-    db.add(new_appt)
-    await db.commit()
-
-    return {"call": _serialize_call(new_call), "appointment": _serialize_appointment(new_appt)}

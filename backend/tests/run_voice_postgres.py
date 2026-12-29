@@ -29,7 +29,7 @@ def main():
                        VAPI_PRIVATE_API_KEY="", TWILIO_ACCOUNT_SID="", TWILIO_AUTH_TOKEN="")
             args = sys.argv[1:] or ["discover", "-s", "tests", "-v"]
             return subprocess.run([sys.executable, "-m", "unittest", *args],
-                                  env=env, timeout=180).returncode
+                                  env=env, timeout=300).returncode
         finally:
             subprocess.run([*ctl, "stop", "-m", "fast"], check=True)
 

@@ -265,7 +265,7 @@ Known limits (by design, documented):
 - A public key's website check relies on the browser's `Origin` header. Scripts can fake it, so
   public keys only send templates to fixed recipients, with rate limits. CAPTCHA per key is the
   planned next step.
-- Rate limits live in memory, so with several API servers use one instance per host or add Redis.
+- Set RATE_LIMIT_REDIS_URL to the same Redis instance on every replica to share sliding-window limits. Single-process deployments can leave it empty.
 
 ## Tests
 

@@ -700,6 +700,7 @@ async def delete_agent(
 
 
 @router.get("/call-colleague/subscriptions")
+@router.get("/admin/call-colleague/subscriptions")
 async def list_call_colleague_subscriptions(
     db: AsyncSession = Depends(get_db),
     _admin: User = Depends(require_admin),
@@ -756,6 +757,7 @@ class SubscriptionStatusUpdate(BaseModel):
 
 
 @router.patch("/call-colleague/subscriptions/{user_id}")
+@router.patch("/admin/call-colleague/subscriptions/{user_id}")
 async def update_call_colleague_subscription(
     user_id: str,
     body: SubscriptionStatusUpdate,

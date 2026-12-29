@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import math
+from functools import lru_cache
 from app.core.config import settings
 
 
@@ -21,12 +22,27 @@ def _hash_fallback_vector(text: str, dim: int) -> list[float]:
     return [v / norm for v in vals]
 
 
+@lru_cache(maxsize=1)
+def _encoder(model_name):
+    from sentence_transformers import SentenceTransformer
+
+    model = SentenceTransformer(model_name, local_files_only=True)
+    if model.get_sentence_embedding_dimension() != settings.EMBEDDING_DIM:
+        raise ValueError("Embedding model dimension does not match the database")
+    return model
+
+
 class EmbeddingService:
     """Fast local vectors for document storage; retrieval checks source text."""
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
+        if settings.SKYBEAK_SEMANTIC_SEARCH:
+            def encode():
+                return _encoder(settings.EMBEDDING_MODEL_NAME).encode(
+                    texts, normalize_embeddings=True, show_progress_bar=False).tolist()
+            return await asyncio.to_thread(encode)
         return await asyncio.to_thread(
             lambda: [_hash_fallback_vector(t, settings.EMBEDDING_DIM) for t in texts]
         )

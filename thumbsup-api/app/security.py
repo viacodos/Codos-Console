@@ -118,4 +118,8 @@ class RateLimiter:
             self._hits.clear()
 
 
-rate_limiter = RateLimiter()
+if settings.RATE_LIMIT_REDIS_URL:
+    from app.shared_rate_limit import SharedRateLimiter
+    rate_limiter = SharedRateLimiter(settings.RATE_LIMIT_REDIS_URL)
+else:
+    rate_limiter = RateLimiter()

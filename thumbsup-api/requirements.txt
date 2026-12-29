@@ -22,3 +22,5 @@ cryptography>=43         # Sheets: encrypts customers' Google sign-in tokens
 # Tests
 pytest>=8.0
 moto[s3]>=5.0
+
+redis>=5.0

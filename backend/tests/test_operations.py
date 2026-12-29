@@ -97,7 +97,8 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
                 challenge = (await start()).json()["challenge"]
                 return await verify(challenge, code)
 
-            with patch("app.core.operations.time", SimpleNamespace(time=lambda:now)):
+            with patch("app.core.operations.time", SimpleNamespace(time=lambda:now)), \
+                 patch("app.api.v1.staff_invites.time", SimpleNamespace(time=lambda:now)):
                 token = await invitation(provision, email, "owner")
                 self.assertTrue((await start()).json()["invitationRequired"])
                 setup = (await start(invitation=token)).json()
@@ -499,3 +500,98 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result["outstanding"],500)
                 self.assertEqual(sum(t.cents for t in result["totals"] if t.action=="payment"),200)
                 self.assertTrue(await records(utc_day,utc_day,staff=staff,db=db))
+
+    async def test_admin_call_colleague_usage_summary_requires_mfa_owner_session(self):
+        import httpx
+        from app.main import app
+        from app.core.database import AsyncSessionLocal
+        from app.core.operations import digest
+        from app.core.security import create_access_token
+        from app.models.call_colleague import CcTenant
+
+        owner_id = "cc-usage-owner"
+        viewer_id = "cc-usage-viewer"
+        customer_id = "cc-usage-customer"
+        owner_cookie = "cc-owner-ops-cookie-123456"
+        viewer_cookie = "cc-viewer-ops-cookie-123456"
+
+        async with AsyncSessionLocal.begin() as db:
+            db.add_all([
+                User(id=owner_id, role="admin", email="cc-owner@example.test",
+                     full_name="CC Owner", password_hash=hash_password("pw-test-1234")),
+                User(id=viewer_id, role="admin", email="cc-viewer@example.test",
+                     full_name="CC Viewer", password_hash=hash_password("pw-test-1234")),
+                User(id=customer_id, role="user", email="cc-customer@example.test",
+                     full_name="CC Customer"),
+            ])
+            await db.flush()
+            db.add(CcTenant(
+                id="cc-usage-tenant",
+                user_id=customer_id,
+                business_name="Acme Clinic",
+                email="cc-customer@example.test",
+                voice_persona={"name": "Sophia"},
+            ))
+            for uid, perm, tok in [
+                (owner_id, "owner", owner_cookie),
+                (viewer_id, "viewer", viewer_cookie),
+            ]:
+                await db.execute(text(
+                    "INSERT INTO ops_staff(user_id, permission, secret, recovery, last_step) "
+                    "VALUES(:uid, :perm, :secret, '[]'::jsonb, 0)"
+                ), {
+                    "uid": uid,
+                    "perm": perm,
+                    "secret": encrypt_secret(base64.b32encode(os.urandom(20)).decode()),
+                })
+                await db.execute(text(
+                    "INSERT INTO ops_sessions(digest, staff_id) VALUES(:digest, :uid)"
+                ), {"digest": digest(tok), "uid": uid})
+
+        owner_auth = {"Authorization": f"Bearer {create_access_token(owner_id)}"}
+        viewer_auth = {"Authorization": f"Bearer {create_access_token(viewer_id)}"}
+        customer_auth = {"Authorization": f"Bearer {create_access_token(customer_id)}"}
+        summary_url = "/api/v1/admin/call-colleague/usage/summary"
+        subs_url = "/api/v1/admin/call-colleague/subscriptions"
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://test.local"
+        ) as client:
+            no_cookie = await client.get(summary_url, headers=owner_auth)
+            self.assertEqual(no_cookie.status_code, 401)
+            self.assertIn("MFA", no_cookie.json()["detail"])
+
+            client.cookies.set("codos_ops", owner_cookie, path="/api/v1/admin")
+            ok_summary = await client.get(summary_url, headers=owner_auth)
+            self.assertEqual(ok_summary.status_code, 200, ok_summary.text)
+            body = ok_summary.json()
+            self.assertIn("totals", body)
+            self.assertIn("customers", body)
+            self.assertEqual(body["totals"]["totalCustomers"], 1)
+
+            ok_subs = await client.get(subs_url, headers=owner_auth)
+            self.assertEqual(ok_subs.status_code, 200, ok_subs.text)
+
+            csrf = (await client.get("/api/v1/admin/session")).json()["csrf"]
+            no_csrf = await client.patch(
+                f"{subs_url}/{customer_id}",
+                headers=owner_auth,
+                json={"status": "active", "plan": "starter"},
+            )
+            self.assertEqual(no_csrf.status_code, 403)
+
+            with_csrf = await client.patch(
+                f"{subs_url}/{customer_id}",
+                headers={**owner_auth, "X-CSRF": csrf},
+                json={"status": "active", "plan": "starter"},
+            )
+            self.assertEqual(with_csrf.status_code, 200, with_csrf.text)
+            self.assertEqual(with_csrf.json()["subscription"]["status"], "active")
+
+            client.cookies.set("codos_ops", viewer_cookie, path="/api/v1/admin")
+            viewer_res = await client.get(summary_url, headers=viewer_auth)
+            self.assertEqual(viewer_res.status_code, 403)
+
+            client.cookies.clear()
+            customer_res = await client.get(summary_url, headers=customer_auth)
+            self.assertEqual(customer_res.status_code, 403)

@@ -1,4 +1,5 @@
 import io
+import os
 import asyncio
 import json
 import shutil
@@ -312,21 +313,26 @@ async def upload_model_documents(
         db.add(src)
         await db.commit()
         await db.refresh(src)
-        source_id = src.id
-        try:
-            await index_document_source(db, src, model.chunk_size)
-        except Exception as exc:
-            await db.rollback()
-            src = await db.get(KnowledgeSource, source_id)
-            src.status = "ERROR"
-            src.error_message = f"Indexing failed: {type(exc).__name__}: {exc}"
-            await db.commit()
+        if os.getenv("VERCEL"):
+            try:
+                await index_document_source(db, src, model.chunk_size)
+            except Exception as exc:
+                await db.rollback()
+                src = await db.get(KnowledgeSource, src.id)
+                if src:
+                    src.status = "ERROR"
+                    src.error_message = f"Indexing failed: {type(exc).__name__}"
+                    await db.commit()
+            finally:
+                dest_path.unlink(missing_ok=True)
+            if src:
+                await db.refresh(src)
         created_sources.append(src)
     return {"uploaded": len(created_sources), "sources": created_sources}
 
 
 @router.post("/databases/test")
-async def test_database_connection(payload: DatabaseTestRequest):
+async def test_database_connection(payload: DatabaseTestRequest, user_id: str = Depends(get_current_user_id)):
     try:
         result = await test_and_inspect_external_db(payload.connection_uri)
         return result
@@ -408,22 +414,24 @@ async def trigger_generate_model(
 ):
     model = await _get_owned_model(db, model_id, user_id)
 
+    await db.execute(select(ConfiguredModel.id).where(ConfiguredModel.id == model.id).with_for_update())
     existing_res = await db.execute(select(ProcessingJob).where(
         ProcessingJob.configured_model_id == model.id,
         ProcessingJob.user_id == user_id,
         ProcessingJob.status.in_(["QUEUED", "RUNNING"]),
     ).order_by(ProcessingJob.started_at.desc()).limit(1))
     existing = existing_res.scalar_one_or_none()
-    if existing and (datetime.utcnow() - existing.started_at).total_seconds() < 120:
+    if existing:
         return {"job_id": existing.id, "model_id": model.id,
                 "status": existing.status, "initial_api_key": None}
-    if existing:
-        existing.status = "FAILED"
-        existing.error_message = "Generation timed out. Retry."
 
     # Auto-provision a default developer API key if the model doesn't have one yet
     keys_res = await db.execute(
-        select(ApiKey).where(ApiKey.configured_model_id == model.id, ApiKey.is_active == True)  # noqa: E712
+        select(ApiKey.id).where(
+            ApiKey.configured_model_id == model.id,
+            ApiKey.user_id == user_id,
+            ApiKey.is_active.is_(True),
+        ).limit(1)
     )
     initial_raw_key = None
     if not keys_res.scalar_one_or_none():
@@ -451,7 +459,9 @@ async def trigger_generate_model(
     await db.commit()
     await db.refresh(job)
 
-    background_tasks.add_task(run_9_stage_generation_pipeline, job.id)
+    if os.getenv("VERCEL"):
+        background_tasks.add_task(run_9_stage_generation_pipeline, job.id)
+
     return {
         "job_id": job.id,
         "model_id": model.id,
@@ -570,6 +580,9 @@ async def _execute_rag_chat(
     document_passages = list(dict.fromkeys(
         line for clause in clauses for line in matched_document_lines(chunks, clause)
     ))
+    if settings.SKYBEAK_SEMANTIC_SEARCH and not document_passages:
+        document_passages = [f"{chunk.source_label}: {chunk.content}" for chunk in chunks
+                             if (chunk.metadata_json or {}).get("encoder") == settings.EMBEDDING_MODEL_NAME]
     sources_used = sorted({line.split(": ", 1)[0] for line in document_passages})
 
     db_results = []

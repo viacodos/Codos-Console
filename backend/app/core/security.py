@@ -87,14 +87,25 @@ async def get_optional_active_user(
 
 
 async def require_admin(request: Request, current_user: User = Depends(get_current_active_user), db: AsyncSession = Depends(get_db)) -> User:
-    if settings.CC_ENVIRONMENT != "development" or current_user.role != "admin":
+    if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     from sqlalchemy import text
     from app.core.operations import session
-    if await db.scalar(text("select 1 from ops_staff where user_id=:uid"), {"uid":current_user.id}):
-        staff = await session(request,db)
+    if await db.scalar(text("select 1 from ops_staff where user_id=:uid"), {"uid": current_user.id}):
+        try:
+            staff = await session(request, db)
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Admin MFA session required. Sign in to the Admin Panel and refresh.",
+                ) from exc
+            raise
         if staff["id"] != current_user.id or staff["permission"] != "owner":
-            raise HTTPException(403,"Owner access required")
+            raise HTTPException(403, "Owner access required")
+        return current_user
+    if settings.CC_ENVIRONMENT != "development":
+        raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
 
 

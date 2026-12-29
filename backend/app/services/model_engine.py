@@ -173,6 +173,7 @@ class SkyBeakModelEngine:
         chat_history: list[dict[str, str]],
         temperature: float = 0.3,
         max_new_tokens: int = 512,
+        top_p: float = 1.0,
     ) -> dict:
         start = time.perf_counter()
         formatted_prompt = self._build_rag_prompt(
@@ -198,6 +199,7 @@ class SkyBeakModelEngine:
                                 "prompt": formatted_prompt,
                                 "temperature": temperature,
                                 "max_new_tokens": max_new_tokens,
+                                "top_p": top_p,
                             },
                         ), timeout=25.0,
                     )
@@ -236,6 +238,7 @@ class SkyBeakModelEngine:
                             **inputs,
                             max_new_tokens=max_new_tokens,
                             do_sample=temperature > 0.0,
+                            top_p=top_p,
                             temperature=max(temperature, 0.01),
                             pad_token_id=self._tokenizer.eos_token_id,
                         )

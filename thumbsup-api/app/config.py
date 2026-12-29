@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     # Dashboard login sessions
     JWT_SECRET: str = ""
+    RATE_LIMIT_REDIS_URL: str = ""
     SESSION_HOURS: int = 24 * 7
     COOKIE_NAME: str = "tu_session"
     COOKIE_SECURE: bool = False  # must be true in production (HTTPS)

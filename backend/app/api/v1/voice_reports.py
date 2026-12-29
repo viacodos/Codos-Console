@@ -151,6 +151,7 @@ def _serialize_recharge(r: CcMinuteRecharge) -> dict[str, Any]:
 
 
 @router.get("/usage/summary")
+@router.get("/admin/call-colleague/usage/summary")
 async def get_platform_usage_summary(
     month: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),

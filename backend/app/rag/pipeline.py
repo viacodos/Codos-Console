@@ -4,6 +4,7 @@ import re
 from sqlalchemy import case, literal, or_, select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.skybeak import (
     ConfiguredModel,
@@ -136,7 +137,8 @@ async def index_document_source(db: AsyncSession, source: KnowledgeSource, chunk
             source_label=source.file_name or "document",
             chunk_index=index,
             content=content,
-            metadata_json={"source_type": "document", "file_name": source.file_name},
+            metadata_json={"source_type": "document", "file_name": source.file_name,
+                           "encoder": settings.EMBEDDING_MODEL_NAME if settings.SKYBEAK_SEMANTIC_SEARCH else None},
             embedding=vector,
         )
         for index, (content, vector) in enumerate(zip(chunks, vectors))
@@ -221,15 +223,33 @@ async def _run_generation_pipeline(job_id: str) -> None:
             doc_sources = [s for s in sources if s.source_type == "document"]
             await _update_job(db, job, 4)
             if doc_sources:
-                from app.rag.document_processor import extract_text_from_file, chunk_text
+                from app.rag.document_processor import extract_text_from_file, chunk_text, resolve_document_path
             for src in doc_sources:
                 try:
-                    raw_text = await asyncio.to_thread(extract_text_from_file, src.file_path)
-                    chunks = await asyncio.to_thread(
-                        chunk_text, raw_text, chunk_size_tokens=model.chunk_size
-                    )
-                    if not chunks:
-                        raise ValueError("Document contains no readable text")
+                    file_path = resolve_document_path(src.file_path)
+                    if file_path.exists():
+                        raw_text = await asyncio.to_thread(extract_text_from_file, src.file_path)
+                        chunks = await asyncio.to_thread(
+                            chunk_text, raw_text, chunk_size_tokens=model.chunk_size
+                        )
+                        if not chunks:
+                            raise ValueError("Document contains no readable text")
+                        src.token_count = max(1, len(raw_text) // 4)
+                    else:
+                        existing_chunks = (
+                            await db.execute(
+                                select(DocumentChunk.content)
+                                .where(
+                                    DocumentChunk.source_id == src.id,
+                                    DocumentChunk.configured_model_id == model.id,
+                                    DocumentChunk.user_id == model.user_id,
+                                )
+                                .order_by(DocumentChunk.chunk_index)
+                            )
+                        ).scalars().all()
+                        chunks = list(existing_chunks)
+                        if not chunks:
+                            raise FileNotFoundError(f"Document file unavailable: {src.file_name}")
                     for idx, ch in enumerate(chunks):
                         all_chunk_records.append(
                             (
@@ -240,7 +260,6 @@ async def _run_generation_pipeline(job_id: str) -> None:
                                 {"source_type": "document", "file_name": src.file_name},
                             )
                         )
-                    src.token_count = max(1, len(raw_text) // 4)
                     src.status = "INDEXED"
                     src.error_message = None
                 except Exception as doc_err:
@@ -271,7 +290,7 @@ async def _run_generation_pipeline(job_id: str) -> None:
                     source_label=label,
                     chunk_index=idx,
                     content=content,
-                    metadata_json=meta,
+                    metadata_json={**meta, "encoder": settings.EMBEDDING_MODEL_NAME if settings.SKYBEAK_SEMANTIC_SEARCH else None},
                     embedding=vec,
                 ))
             await db.commit()
@@ -323,13 +342,29 @@ async def retrieve_relevant_chunks(
             KnowledgeSource.user_id == user_id,
             KnowledgeSource.configured_model_id == configured_model_id,
             KnowledgeSource.source_type == "document",
-            or_(*matches),
         )
+    )
+    lexical = (stmt.where(or_(*matches))
         .order_by(overlap_score.desc(), DocumentChunk.chunk_index)
         .limit(max(20, top_k * 4))
     )
-    res = await db.execute(stmt)
+    res = await db.execute(lexical)
     chunks = list(res.scalars().all())
     wanted = set(terms)
     chunks.sort(key=lambda chunk: len(wanted & tokenize_keywords(chunk.content)), reverse=True)
-    return [chunk for chunk in chunks if wanted & tokenize_keywords(chunk.content)][:top_k]
+    ranked = [chunk for chunk in chunks if wanted & tokenize_keywords(chunk.content)]
+    if not settings.SKYBEAK_SEMANTIC_SEARCH:
+        return ranked[:top_k]
+    vector = await embedding_service.embed_query(query)
+    distance = DocumentChunk.embedding.cosine_distance(vector)
+    semantic = list((await db.scalars(stmt.where(
+        DocumentChunk.metadata_json["encoder"].as_string() == settings.EMBEDDING_MODEL_NAME,
+        distance <= 0.55,
+    ).order_by(distance).limit(top_k))).all())
+    # Reciprocal rank fusion keeps exact terms and paraphrases in the same shortlist.
+    candidates = {chunk.id: chunk for chunk in [*ranked, *semantic]}
+    scores = {key: 0.0 for key in candidates}
+    for ranking in (ranked, semantic):
+        for position, chunk in enumerate(ranking, 1):
+            scores[chunk.id] += 1 / (60 + position)
+    return [candidates[key] for key in sorted(scores, key=scores.get, reverse=True)[:top_k]]
