@@ -1,6 +1,6 @@
 # Via Codos file index
 
-[Developer handbook](PROJECT_GUIDE.md) - 380 files in 63 directories, including the project root. Snapshot of 22 December 2026.
+[Developer handbook](PROJECT_GUIDE.md) - Updated 29 December 2026.
 
 Each heading is a folder relative to the workspace. Follow a filename to open it. The last column gives up to five declarations or SQL tables and their original line numbers. Use symbol search if a line has moved. A dash means no symbol was selected.
 
@@ -19,6 +19,7 @@ Next.js project and shared tooling.
 | [`.env`](.env) | Local frontend settings. Keep private. Only NEXT_PUBLIC_ values are intended for browser use | - |
 | [`.env.example`](.env.example) | Example settings for the web app | - |
 | [`.gitignore`](.gitignore) | Git exclusions | - |
+| [`.vercelignore`](.vercelignore) | Vercel deployment upload exclusions | - |
 | [`AGENTS.md`](AGENTS.md) | Repository instructions for coding agents | - |
 | [`PROMPT.TXT`](PROMPT.TXT) | Project prompt and reference notes | - |
 | [`README.md`](README.md) | Existing introduction and setup notes | - |
@@ -29,6 +30,7 @@ Next.js project and shared tooling.
 | [`package.json`](package.json) | Scripts, runtime packages and development tools | - |
 | [`tsconfig.json`](tsconfig.json) | TypeScript checks and import aliases | - |
 | [`tsconfig.tsbuildinfo`](tsconfig.tsbuildinfo) | Generated incremental compiler cache | - |
+| [`vercel.json`](vercel.json) | Vercel Services & Schedules configuration | - |
 | [`vitest.config.mts`](vitest.config.mts) | Vitest configuration | - |
 
 ### `.vscode`
@@ -57,47 +59,6 @@ Next.js App Router. A page.tsx serves a URL and layout.tsx wraps child pages.
 | [`page.tsx`](src/app/page.tsx) | Landing page at / and entry into console or preview | `Home` L18 |
 | [`robots.ts`](src/app/robots.ts) | Crawler rules | `robots` L3 |
 | [`sitemap.ts`](src/app/sitemap.ts) | Public URL list for search engines | `sitemap` L3 |
-
-### `src/app/admin`
-
-Retired admin URLs. The layout blocks these child pages.
-
-| File | What it contains | Where to look |
-|---|---|---|
-| [`layout.tsx`](src/app/admin/layout.tsx) | Returns notFound() for the old admin area | `RetiredAdmin` L3 |
-| [`page.tsx`](src/app/admin/page.tsx) | Legacy overview page | `AdminPage` L27 |
-
-### `src/app/admin/audit-logs`
-
-Retired audit screen.
-
-| File | What it contains | Where to look |
-|---|---|---|
-| [`page.tsx`](src/app/admin/audit-logs/page.tsx) | Old onboarding event list | `AdminAuditLogsPage` L9 |
-
-### `src/app/admin/payouts`
-
-Retired payouts page.
-
-| File | What it contains | Where to look |
-|---|---|---|
-| [`page.tsx`](src/app/admin/payouts/page.tsx) | Old billing and subscription summary | `AdminBillingPage` L10 |
-
-### `src/app/admin/users`
-
-Retired user management.
-
-| File | What it contains | Where to look |
-|---|---|---|
-| [`page.tsx`](src/app/admin/users/page.tsx) | Old role and account status controls | `AdminUsersPage` L8 |
-
-### `src/app/admin/workspace`
-
-Retired admin profile.
-
-| File | What it contains | Where to look |
-|---|---|---|
-| [`page.tsx`](src/app/admin/workspace/page.tsx) | Old wrapper for UserWorkspaceDashboard | `AdminWorkspacePage` L6 |
 
 ### `src/app/apis`
 
@@ -157,7 +118,16 @@ Variable path checked against ADMIN_URL_SEGMENT.
 
 ### `src/app/secured/[segment]/admin`
 
-Admin URL base.
+Admin URL base and shared operations shell.
+
+| File | What it contains | Where to look |
+|---|---|---|
+| [`AdminSelect.tsx`](src/app/secured/%5Bsegment%5D/admin/AdminSelect.tsx) | Portaled custom dropdown select for admin forms and toolbars | `AdminSelect` |
+| [`AdminShell.tsx`](src/app/secured/%5Bsegment%5D/admin/AdminShell.tsx) | Shared admin header, sidebar navigation, and session context | `AdminShell` |
+| [`AdminSkeletons.tsx`](src/app/secured/%5Bsegment%5D/admin/AdminSkeletons.tsx) | Loading skeleton components for admin views | `AdminShellSkeleton` |
+| [`StaffAccounts.tsx`](src/app/secured/%5Bsegment%5D/admin/StaffAccounts.tsx) | Staff account invitations, roles, and access management | `StaffAccounts` |
+| [`adminApi.ts`](src/app/secured/%5Bsegment%5D/admin/adminApi.ts) | Authenticated fetch helper for secured admin operations | `api` |
+| [`layout.tsx`](src/app/secured/%5Bsegment%5D/admin/layout.tsx) | Validates ADMIN_URL_SEGMENT and wraps child routes in AdminShell | `Layout` |
 
 ### `src/app/secured/[segment]/admin/[[...section]]`
 
@@ -178,7 +148,9 @@ Reusable views and feature entry points.
 |---|---|---|
 | [`AccountMenu.tsx`](src/components/AccountMenu.tsx) | Avatar, Google photo fallback and profile menu | `AccountMenu` L15 |
 | [`AuthGate.tsx`](src/components/AuthGate.tsx) | Customer sign-in and registration gate for protected pages | `AuthGate` L6 |
+| [`Billing.tsx`](src/components/Billing.tsx) | Customer billing, invoices, and plan management workspace | - |
 | [`CallColleagueWorkspace.tsx`](src/components/CallColleagueWorkspace.tsx) | Call Colleague header, provider and onboarding or dashboard switch | `CallColleagueSubView` L15, `CallColleagueWorkspace` L65 |
+| [`ConsoleOverview.tsx`](src/components/ConsoleOverview.tsx) | Customer console landing overview | - |
 | [`HeroSection.tsx`](src/components/HeroSection.tsx) | Landing headline and main action | `HeroSection` L20 |
 | [`InteractiveConsoleDashboard.tsx`](src/components/InteractiveConsoleDashboard.tsx) | Customer app bar, sidebar, hash navigation, service workspaces and billing placeholder | `InteractiveConsoleDashboard` L42 |
 | [`Navbar.tsx`](src/components/Navbar.tsx) | Public site navigation and session actions | `Navbar` L25 |
@@ -199,8 +171,6 @@ Marketplace submission and review components, distinct from secured operations.
 
 | File | What it contains | Where to look |
 |---|---|---|
-| [`AdminContext.tsx`](src/components/admin/AdminContext.tsx) | Shared review state and actions | `AdminProvider` L83, `useAdmin` L469 |
-| [`SubmissionReviewDrawer.tsx`](src/components/admin/SubmissionReviewDrawer.tsx) | Side panel for reviewing submissions | `SubmissionReviewDrawer` L33 |
 | [`types.ts`](src/components/admin/types.ts) | Review and application data shapes | `AdminDeveloperApplication` L12, `AutomatedCheckStatus` L22, `AutomatedCheckKey` L23, `AutomatedCheckResult` L30, `AdminSubmissionPayload` L36 |
 
 ### `src/components/api-marketplace`
@@ -215,6 +185,7 @@ Marketplace product widgets.
 | [`ApiKeyManager.tsx`](src/components/api-marketplace/ApiKeyManager.tsx) | API key management and service sign-in | `ApiKeyManager` L9 |
 | [`ApiPricingPlans.tsx`](src/components/api-marketplace/ApiPricingPlans.tsx) | Plan and pricing comparison | `ApiPricingPlans` L12 |
 | [`ApiUsageAnalytics.tsx`](src/components/api-marketplace/ApiUsageAnalytics.tsx) | API usage display | `ApiUsageAnalytics` L26 |
+| [`MarketplaceSelect.tsx`](src/components/api-marketplace/MarketplaceSelect.tsx) | Custom dropdown select for API Marketplace filters | - |
 | [`types.ts`](src/components/api-marketplace/types.ts) | Product and usage UI contracts | `ApiProviderType` L1, `ApiCategory` L3, `ApiAuthMethod` L12, `ApiPricingModel` L19, `ApiEndpointSpec` L24 |
 
 ### `src/components/auth`
@@ -297,8 +268,6 @@ Reusable browser-side logic. Tests sit next to the files they exercise.
 
 | File | What it contains | Where to look |
 |---|---|---|
-| [`adminApi.test.ts`](src/lib/adminApi.test.ts) | Tests admin state helpers | - |
-| [`adminApi.ts`](src/lib/adminApi.ts) | Seeded admin data, persistence and request utilities | `createSeededAdminState` L69, `loadAdminState` L225, `saveAdminState` L231, `adminRequest` L235 |
 | [`apiMarketplaceApi.test.ts`](src/lib/apiMarketplaceApi.test.ts) | Tests Marketplace API helpers | - |
 | [`apiMarketplaceApi.ts`](src/lib/apiMarketplaceApi.ts) | Marketplace API requests and data mapping | `getMarketplaceApis` L125, `getMarketplaceApiBySlug` L129, `API_CATEGORIES` L134, `API_AUTH_METHODS` L139, `API_PRICING_MODELS` L143 |
 | [`backendApiBase.ts`](src/lib/backendApiBase.ts) | Normalizes NEXT_PUBLIC_API_BASE_URL and appends /api/v1 | `normalizeApiV1Base` L1, `backendApiV1Base` L6 |
@@ -309,6 +278,8 @@ Reusable browser-side logic. Tests sit next to the files they exercise.
 | [`marketplaceStore.ts`](src/lib/marketplaceStore.ts) | Browser-side marketplace data and subscriptions to state changes | `SharedDeveloper` L35, `SharedProduct` L40, `MarketplaceStoreState` L60, `readMarketplaceStore` L85, `subscribeMarketplaceStore` L144 |
 | [`modelHubApi.test.ts`](src/lib/modelHubApi.test.ts) | Tests model hub helpers | - |
 | [`modelHubApi.ts`](src/lib/modelHubApi.ts) | Model catalog and playground helpers | `getMarketplaceModels` L128, `getMarketplaceModelBySlug` L147 |
+| [`modelHubSnippets.test.ts`](src/lib/modelHubSnippets.test.ts) | Tests copyable Model Hub integration snippets | - |
+| [`modelHubSnippets.ts`](src/lib/modelHubSnippets.ts) | Builds cURL, Python, and TypeScript Model Hub examples | - |
 | [`serviceErrorState.ts`](src/lib/serviceErrorState.ts) | Shared service failure flags | `ServiceType` L3, `reportServiceError` L17, `clearServiceError` L23, `clearServiceErrors` L29, `useServiceError` L34 |
 | [`serviceOnboarding.test.ts`](src/lib/serviceOnboarding.test.ts) | Tests onboarding behavior | - |
 | [`serviceOnboarding.ts`](src/lib/serviceOnboarding.ts) | Service enrollment and plan helpers | `ServiceType` L1, `PlanSelection` L2, `needsAuthentication` L14, `saveServiceSelection` L19, `saveCallColleagueDraft` L33 |
@@ -329,6 +300,8 @@ Main FastAPI application. Run Python commands with this working directory.
 | [`OPERATIONS.md`](backend/OPERATIONS.md) | Admin enrollment, operational controls and rollout notes | - |
 | [`docker-compose.yml`](backend/docker-compose.yml) | Local PostgreSQL service and persistent data volume | - |
 | [`postgres-env.example`](backend/postgres-env.example) | Example database container settings | - |
+| [`requirements-dev.txt`](backend/requirements-dev.txt) | Development and test Python dependencies | - |
+| [`requirements-gpu.txt`](backend/requirements-gpu.txt) | Optional GPU worker dependencies for SkyBeak inference/training | - |
 | [`requirements.txt`](backend/requirements.txt) | Python packages for the main API | - |
 | [`skybeak_schema.sql`](backend/skybeak_schema.sql) | Standalone SQL schema for SkyBeak. Compare with current models before use | `public.api_keys` L44, `public.base_model_catalog` L61, `public.chat_messages` L79, `public.configured_models` L96, `public.custom_feature_requests` L115 |
 
@@ -340,7 +313,8 @@ Main Python package.
 |---|---|---|
 | [`__init__.py`](backend/app/__init__.py) | Package initializer | - |
 | [`main.py`](backend/app/main.py) | Creates FastAPI, initializes storage, registers middleware and connects routers | `lifespan` L68, `health_check` L114, `_initialize_storage` L29 |
-| [`voice_worker.py`](backend/app/voice_worker.py) | Processes background voice work outside HTTP requests | `schedule` L20, `run_job` L35, `main` L66 |
+| [`voice_schedule.py`](backend/app/voice_schedule.py) | Vercel Schedules Python entrypoint for Call Colleague reconciliation | `reconcile_voice` |
+| [`voice_worker.py`](backend/app/voice_worker.py) | Processes background voice work outside HTTP requests | `schedule` L20, `run_job` L35, `run_once` L66 |
 
 ### `backend/app/api`
 
@@ -360,8 +334,8 @@ Versioned API routes and shared voice helpers.
 | File | What it contains | Where to look |
 |---|---|---|
 | [`__init__.py`](backend/app/api/v1/__init__.py) | Package initializer | - |
-| [`admin.py`](backend/app/api/v1/admin.py) | Earlier admin overview and user-edit router. Not mounted by current main.py | `UserUpdate` L18, `overview` L35, `list_users` L55, `update_user` L60, `_user_rows` L23 |
 | [`call_colleague.py`](backend/app/api/v1/call_colleague.py) | Voice router composition, agent creation, PATCH updates, publishing and lifecycle | `compile_sandbox_config` L72, `get_call_colleague_runtime_flags` L106, `list_agents` L114, `auto_provision_user_draft` L330, `AgentConfiguration` L375 |
+| [`model_hub.py`](backend/app/api/v1/model_hub.py) | Model Hub catalog, playground, and usage endpoints | - |
 | [`operations.py`](backend/app/api/v1/operations.py) | Admin customer lookup, reporting, transaction preview and ledger writes | `Entry` L20, `authorize` L36, `validate` L46, `customers` L72, `customer` L80 |
 | [`skybeak.py`](backend/app/api/v1/skybeak.py) | Configured models, data sources, chat, keys and usage logging | `get_current_user_id` L64, `CreateConfiguredModelRequest` L88, `UpdateConfiguredModelRequest` L96, `DatabaseTestRequest` L103, `ConnectDatabaseRequest` L107 |
 | [`usage.py`](backend/app/api/v1/usage.py) | Current usage endpoint | `current_usage` L18 |
@@ -398,6 +372,16 @@ SQLAlchemy classes mapping Python objects to database tables.
 | [`skybeak.py`](backend/app/models/skybeak.py) | Model catalog, configured models, sources, document chunks, chat and token logs | `generate_uuid` L12, `BaseModelCatalog` L16, `ConfiguredModel` L32, `KnowledgeSource` L54, `DocumentChunk` L83 |
 | [`user.py`](backend/app/models/user.py) | Users, subscriptions, service balances and onboarding drafts | `ServiceBalance` L10, `User` L23, `UserServiceSubscription` L46, `CallColleagueOnboardingDraft` L64 |
 
+### `backend/app/jobs`
+
+Scheduled and background jobs.
+
+| File | What it contains | Where to look |
+|---|---|---|
+| [`__init__.py`](backend/app/jobs/__init__.py) | Package initializer | - |
+| [`index_skybeak.py`](backend/app/jobs/index_skybeak.py) | Background indexing worker for SkyBeak documents | `run` |
+| [`process_usage_alerts.py`](backend/app/jobs/process_usage_alerts.py) | Evaluates and delivers low-balance usage alert emails | `run_job`, `main` |
+
 ### `backend/app/rag`
 
 Retrieval-augmented generation. Finds evidence to include in AI responses.
@@ -405,6 +389,7 @@ Retrieval-augmented generation. Finds evidence to include in AI responses.
 | File | What it contains | Where to look |
 |---|---|---|
 | [`__init__.py`](backend/app/rag/__init__.py) | Package initializer | - |
+| [`database_destination.py`](backend/app/rag/database_destination.py) | Validates external database destinations against private/disallowed hosts | - |
 | [`db_connector.py`](backend/app/rag/db_connector.py) | Connections to customer data sources | `query_external_db` L9, `test_and_inspect_external_db` L27, `extract_rows_from_external_db` L88, `_normalize_sync_uri` L15 |
 | [`document_processor.py`](backend/app/rag/document_processor.py) | Parses and splits uploaded documents | `resolve_document_path` L7, `extract_text_from_file` L20, `chunk_text` L63 |
 | [`embeddings.py`](backend/app/rag/embeddings.py) | Generates vector representations of text | `EmbeddingService` L24, `_hash_fallback_vector` L7 |
@@ -459,11 +444,20 @@ SQL changes for the main database. Inspect prerequisites before applying scripts
 | [`011_call_colleague_notifications.sql`](backend/migrations/011_call_colleague_notifications.sql) | Notification persistence | `cc_appointments` L1 |
 | [`012_service_balances.sql`](backend/migrations/012_service_balances.sql) | Opening token balance and prepaid cents | `service_balances` L3 |
 | [`013_operations.sql`](backend/migrations/013_operations.sql) | Staff, privileged sessions and append-only operations ledger | `ops_staff` L1, `ops_sessions` L6, `ops_events` L10 |
+| [`017_supabase_rls_lockdown.sql`](backend/migrations/017_supabase_rls_lockdown.sql) | Enables Supabase Row Level Security lockdown across application tables | - |
 | [`20261119_marketplace_developers.sql`](backend/migrations/20261119_marketplace_developers.sql) | Marketplace developer tables | `public.developers` L3, `public.marketplace_products` L26, `public.marketplace_products` L31, `public.marketplace_products` L34, `public.marketplace_products` L45 |
 | [`20261120_marketplace_product_integration.sql`](backend/migrations/20261120_marketplace_product_integration.sql) | Product integration details | `public.marketplace_products` L3, `public.marketplace_products` L19 |
 | [`20261121_marketplace_commercial_signoff.sql`](backend/migrations/20261121_marketplace_commercial_signoff.sql) | Commercial approval records | `public.marketplace_products` L3, `public.marketplace_products` L17 |
 | [`20261130_pending_billing.sql`](backend/migrations/20261130_pending_billing.sql) | Pending billing state | `public.user_service_subscriptions` L3, `public.user_service_subscriptions` L5, `public.user_service_subscriptions` L12, `public.call_colleague_onboarding_drafts` L16 |
 | [`20261130_users_rbac.sql`](backend/migrations/20261130_users_rbac.sql) | User accounts and role constraints | `public.users` L3, `public.users` L20, `public.user_service_subscriptions` L24 |
+
+### `backend/scripts`
+
+Operational and migration scripts.
+
+| File | What it contains | Where to look |
+|---|---|---|
+| [`migrate_supabase.py`](backend/scripts/migrate_supabase.py) | Applies and verifies SQL migrations on Supabase PostgreSQL | - |
 
 ### `backend/storage`
 
@@ -494,8 +488,10 @@ Main backend checks.
 | [`run_voice_postgres.py`](backend/tests/run_voice_postgres.py) | Starts an isolated PostgreSQL cluster for integration tests | `main` L11 |
 | [`test_onboarding_security.py`](backend/tests/test_onboarding_security.py) | Google sign-in and subscription onboarding tests | `encoded` L18, `OnboardingSecurityTests` L22 |
 | [`test_operations.py`](backend/tests/test_operations.py) | Admin MFA, access rules, balances and ledger tests | `PermissionTests` L22, `TestOperations` L30 |
+| [`test_release_updates.py`](backend/tests/test_release_updates.py) | Regression tests for DB destination checks, key preservation, readiness, and marketplace isolation | - |
 | [`test_service_balances.py`](backend/tests/test_service_balances.py) | Account isolation and token deduction tests | `test_account_balances` L12 |
 | [`test_voice.py`](backend/tests/test_voice.py) | Voice billing, webhook replay, hours and usage tests | `call` L24, `UsageTests` L29, `EndpointTests` L62, `DatabaseTests` L82 |
+| [`test_voice_worker_schedule.py`](backend/tests/test_voice_worker_schedule.py) | Unit tests for bounded `run_once` and Vercel Schedule entrypoint | `VoiceWorkerScheduleTests` |
 
 ## Email service
 
@@ -528,6 +524,7 @@ Email application package.
 | [`main.py`](thumbsup-api/app/main.py) | Creates the email API and wires routers | `lifespan` L27, `CorsAndSecurityHeaders` L52, `BodySizeLimit` L111, `api_error_handler` L173, `validation_error_handler` L181 |
 | [`models.py`](thumbsup-api/app/models.py) | Database records for the email platform | `utcnow` L16, `new_id` L20, `User` L24, `ApiKey` L39, `Template` L60 |
 | [`security.py`](thumbsup-api/app/security.py) | Email service authentication and credential handling | `hash_password` L21, `verify_password` L27, `create_session_token` L43, `read_session_token` L50, `generate_api_key` L65 |
+| [`shared_rate_limit.py`](thumbsup-api/app/shared_rate_limit.py) | Shared rate-limiting helper for email API endpoints | - |
 
 ### `thumbsup-api/app/routers`
 
