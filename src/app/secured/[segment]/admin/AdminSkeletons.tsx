@@ -271,12 +271,43 @@ export function AdminShellSkeleton({
   const shell = (
     <div className="ops-shell">
       <aside aria-hidden="true">
-        <small>Administration</small>
-        <nav>
-          {Array.from({ length: 7 }, (_, i) => (
-            <span key={i} className="ops-skel ops-skel-nav" />
-          ))}
-        </nav>
+        <div className="ops-aside-head">
+          <span
+            className="ops-skel ops-skel-sm"
+            style={{ width: "68px", height: "10px" }}
+          />
+          <span
+            className="ops-skel"
+            style={{ width: "26px", height: "26px", borderRadius: "7px" }}
+          />
+        </div>
+        <div className="ops-aside-scroll">
+          <div className="ops-aside-nav">
+            {[1, 3, 2, 1].map((count, groupIdx) => (
+              <div key={groupIdx} className="ops-nav-group">
+                <span
+                  className="ops-skel ops-skel-sm"
+                  style={{ width: "58px", height: "9px", margin: "0 10px 4px" }}
+                />
+                {Array.from({ length: count }, (_, i) => (
+                  <span key={i} className="ops-skel ops-skel-nav" />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="ops-aside-foot">
+          <div className="ops-operator-card">
+            <span
+              className="ops-skel"
+              style={{ width: "32px", height: "32px", borderRadius: "9px", flexShrink: 0 }}
+            />
+            <div style={{ display: "grid", gap: "5px", flex: 1 }}>
+              <span className="ops-skel ops-skel-sm" style={{ width: "54%" }} />
+              <span className="ops-skel ops-skel-sm" style={{ width: "86%" }} />
+            </div>
+          </div>
+        </div>
       </aside>
       <article aria-busy="true">
         <span className="ops-sr-only" role="status">
@@ -322,10 +353,6 @@ export function AdminShellSkeleton({
           <span
             className="ops-skel"
             style={{ width: "88px", height: "32px", borderRadius: "999px" }}
-          />
-          <span
-            className="ops-skel"
-            style={{ width: "34px", height: "34px", borderRadius: "50%" }}
           />
         </div>
       </header>

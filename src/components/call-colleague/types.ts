@@ -215,6 +215,8 @@ export interface MinuteRechargeEntry {
 
 export interface CustomerUsageSummary {
   tenantId: string;
+  userId?: string;
+  canOpenCustomer?: boolean;
   businessName: string;
   industry: IndustryType;
   customIndustry?: string;

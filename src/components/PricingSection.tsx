@@ -11,51 +11,51 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
 
   const plans = [
     {
-      name: "Developer",
-      desc: "Ideal for prototyping voice agents & testing APIs with no upfront cost.",
-      price: "$0",
-      period: "forever free",
+      name: "Starter",
+      desc: "Ideal for launching your first AI receptionist and voice API workflow.",
+      price: annual ? "$84" : "$99",
+      period: "per month",
       badge: null,
       highlight: false,
       features: [
-        "100 AI Voice Colleague minutes / mo",
-        "500,000 Sky Beak LLM tokens / mo",
-        "Community support & docs",
-        "Single API master key",
+        "350 AI Call Colleague minutes / mo ($0.30/min overage)",
+        "Dedicated AI receptionist & phone routing",
+        "Google Calendar booking & live call transcripts",
+        "SkyBeak AI & API Marketplace access",
       ],
-      cta: "Start Free",
+      cta: "Start Starter Plan",
     },
     {
-      name: "Scale Pro",
-      desc: "Built for scaling startups & agencies managing multiple client workflows.",
-      price: annual ? "$79" : "$99",
+      name: "Growth / Pro",
+      desc: "Built for scaling teams running high-volume voice & AI workflows.",
+      price: annual ? "$169" : "$199",
       period: "per month",
-      badge: "Save 20% Annual",
+      badge: annual ? "Most Popular · Save 15%" : "Most Popular",
       highlight: true,
       features: [
-        "2,500 AI Voice Colleague minutes / mo",
-        "25,000,000 Sky Beak LLM tokens / mo",
-        "Sub-80ms low-latency telephony priority",
-        "Multi-model auto-failover engine",
-        "Unified billing & consolidated invoice",
+        "900 AI Call Colleague minutes / mo ($0.25/min overage)",
+        "Priority sub-80ms telephony & multi-model routing",
+        "Custom SkyBeak RAG knowledge bases",
+        "Full REST API & webhook automation",
+        "Unified billing & consolidated invoices",
       ],
-      cta: "Launch Scale Pro",
+      cta: "Launch Growth / Pro",
     },
     {
-      name: "Enterprise Custom",
-      desc: "Tailored infrastructure, dedicated SIP trunks, VPC peering & custom SLAs.",
-      price: "Custom",
-      period: "billed annually",
-      badge: "Enterprise SLA",
+      name: "Pro Enterprise",
+      desc: "High-concurrency voice lines, dedicated models, and priority enterprise SLA.",
+      price: annual ? "$339" : "$399",
+      period: "per month",
+      badge: "Enterprise Scale",
       highlight: false,
       features: [
-        "Unlimited custom voice concurrency",
-        "Fine-tuned LLM self-hosting & zero retention",
-        "Custom telephony SIP trunk carrier peering",
-        "SOC-2 Type II, HIPAA & GDPR compliance",
-        "Dedicated technical solutions architect",
+        "2,000 AI Call Colleague minutes / mo ($0.22/min overage)",
+        "Multi-line voice concurrency & SIP trunking",
+        "Dedicated SkyBeak models & higher rate limits",
+        "Audit logs, MFA admin controls & priority SLA",
+        "Dedicated onboarding & custom integrations",
       ],
-      cta: "Contact Enterprise Team",
+      cta: "Launch Pro Enterprise",
     },
   ];
 
@@ -106,7 +106,7 @@ export const PricingSection: React.FC<{ onGetStarted?: () => void }> = ({
               Annual
             </span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#14B8A6] text-[#0F172A]">
-              Save 20%
+              Save 15%
             </span>
           </div>
         </div>

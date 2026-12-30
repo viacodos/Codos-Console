@@ -36,7 +36,7 @@ export function CallColleaguePlanModal({
       <div className="rounded-xl border border-[#14B8A6]/35 bg-[#14B8A6]/10 p-4">
         <h4 className="font-bold text-white">{selected.name}</h4>
         <p className="mt-1 text-sm text-slate-300">
-          ${displayPrice} / month at launch
+          ${displayPrice} / month
           {billingCycle === "annual" && " (billed annually, 15% off)"}
         </p>
       </div>
@@ -44,7 +44,7 @@ export function CallColleaguePlanModal({
       <p className="text-xs text-slate-400">
         {canDeployLive
           ? "Confirming now will provision your Vapi voice assistant, bind your selected phone route, and launch your Customer Portal."
-          : "Billing via Polar.sh will be enabled at launch. No payment is collected now. Once activated, you can deploy this saved setup live."}
+          : "Your selected plan and setup will be saved to your account. Complete billing activation to deploy this agent live."}
       </p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

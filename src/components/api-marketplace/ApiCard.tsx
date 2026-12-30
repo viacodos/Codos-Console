@@ -6,7 +6,9 @@ import type { MarketplaceApi } from "./types";
 
 export default function ApiCard({ api }: { api: MarketplaceApi }) {
   const Icon = api.category === "Voice & Communications" ? PhoneCall : api.category === "AI & NLP" ? Bot : api.category === "Developer Tools" ? Code2 : Headphones;
-  const startingPlan = api.pricingPlans.find((plan) => plan.id === "pay-per-request");
+  const startingPlan =
+    api.pricingPlans.find((plan) => plan.id === "pay-per-request") ??
+    api.pricingPlans[0];
   return (
     <article className="glass-panel rounded-2xl p-5 flex flex-col min-h-[310px] hover:border-[#14B8A6]/45 transition-colors">
       <div className="flex items-start justify-between gap-3">

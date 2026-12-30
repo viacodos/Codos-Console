@@ -4,7 +4,7 @@ import { OverviewSkeleton } from "./OverviewSkeleton";
 import React, { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import ServiceAuthModal from "@/components/auth/ServiceAuthModal";
-import { Copy, CheckCircle2, Pause, Play, Building2, LayoutDashboard, PhoneCall, CalendarCheck, Settings, PhoneForwarded, PlusCircle, Calendar, X, ArrowRight, Lock, Mail, ShieldCheck, RefreshCw, KeyRound, BarChart3 } from "lucide-react";
+import { Copy, CheckCircle2, Pause, Play, Building2, LayoutDashboard, PhoneCall, CalendarCheck, Settings, PhoneForwarded, PlusCircle, Calendar, X, ArrowRight, Lock, Mail, ShieldCheck, RefreshCw, KeyRound } from "lucide-react";
 import { DeveloperApiView } from "./DeveloperApiView";
 import { useAdminStore, useCallColleagueNavigation } from "./CallColleagueContext";
 import { Card, Button, Badge, Input, Select, Modal, cn } from "./ui";
@@ -14,8 +14,6 @@ import { CallDetailModal, CallLogsTable } from "./CallHistory";
 export { CallDetailModal, CallLogsTable };
 import { BookingsManager } from "./BookingsManager";
 export { BookingsManager };
-import { CustomerUsageView } from "./CustomerUsageView";
-export { CustomerUsageView };
 import { AgentSettingsView } from "./AgentSettingsView";
 export { AgentSettingsView };
 
@@ -23,7 +21,6 @@ export type AdminTabType =
   | "overview"
   | "calls"
   | "bookings"
-  | "usage"
   | "settings"
   | "telephony"
   | "api";
@@ -151,7 +148,6 @@ export const AdminLoginPage: React.FC = () => {
 
 export const AdminPortal: React.FC = () => {
   const {
-    user: authUser,
     isAuthenticated: isCodosAuthenticated,
     loading: authLoading,
   } = useAuth();
@@ -173,7 +169,7 @@ export const AdminPortal: React.FC = () => {
     if (typeof window === "undefined") return "overview";
     const saved = window.sessionStorage.getItem("cc_admin_tab_v1") as AdminTabType | null;
     return saved &&
-      ["overview", "calls", "bookings", "usage", "settings", "telephony", "api"].includes(saved)
+      ["overview", "calls", "bookings", "settings", "telephony", "api"].includes(saved)
       ? saved
       : "overview";
   });
@@ -187,15 +183,12 @@ export const AdminPortal: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [pauseTarget, setPauseTarget] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [previewDemoMode, setPreviewDemoMode] = useState(false);
   const [gcalBannerDismissed, setGcalBannerDismissed] = useState(false);
 
-  const isPlatformAdmin = authUser?.role === "admin";
   const realAgents = agents.filter(
     (a) => !a.id.startsWith("ag_demo_") && a.id !== "usr_demo_01"
   );
-  const showDemoPresets =
-    !isCodosAuthenticated || isPlatformAdmin || realAgents.length === 0;
+  const showDemoPresets = !isCodosAuthenticated;
   const isRealAgentSelected = Boolean(
     user && realAgents.some((a) => a.id === user.id)
   );
@@ -203,17 +196,11 @@ export const AdminPortal: React.FC = () => {
   if (authLoading || (isCodosAuthenticated && !agentsLoaded)) return <OverviewSkeleton toolbar />;
   if (activityError && !realAgents.length) return <p role="alert">{activityError}</p>;
 
-  if (activeView === "login" || !isAuthenticated || !user) {
-    return <AdminLoginPage />;
-  }
-
   if (
     isCodosAuthenticated &&
     !authLoading &&
     agentsLoaded &&
-    realAgents.length === 0 &&
-    !isPlatformAdmin &&
-    !previewDemoMode
+    realAgents.length === 0
   ) {
     return (
       <div className="max-w-2xl mx-auto py-8">
@@ -239,18 +226,14 @@ export const AdminPortal: React.FC = () => {
             >
               <PlusCircle className="w-4 h-4" /> Create Your First AI Agent
             </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              onClick={() => setPreviewDemoMode(true)}
-            >
-              Preview Demo Workspace
-            </Button>
           </div>
         </Card>
       </div>
     );
+  }
+
+  if (activeView === "login" || !isAuthenticated || !user) {
+    return <AdminLoginPage />;
   }
 
   const copyPhone = () => {
@@ -273,9 +256,6 @@ export const AdminPortal: React.FC = () => {
       { id: "overview", label: "Overview", icon: LayoutDashboard },
       { id: "calls", label: "Call Logs", icon: PhoneCall },
       { id: "bookings", label: "Appointments", icon: CalendarCheck },
-      ...(isPlatformAdmin
-        ? [{ id: "usage" as const, label: "Customer Usage", icon: BarChart3 }]
-        : []),
       { id: "settings", label: "Agent Brain", icon: Settings },
       { id: "telephony", label: "Phone & Divert", icon: PhoneForwarded },
       { id: "api", label: "Developer API", icon: KeyRound },
@@ -503,34 +483,6 @@ export const AdminPortal: React.FC = () => {
       {activeTab === "calls" && <CallLogsTable />}
 
       {activeTab === "bookings" && <BookingsManager />}
-
-      {activeTab === "usage" &&
-        (isPlatformAdmin ? (
-          <CustomerUsageView onOpenCustomer={() => selectPortalTab("overview")} />
-        ) : (
-          <Card className="p-8 text-center space-y-3 border-amber-500/30 bg-slate-900/80">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
-              <Lock className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">
-              Admin Access Required
-            </h3>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
-              Platform-wide customer usage & billing breakdowns are restricted
-              to Codos administrators.
-            </p>
-            <div className="pt-1 flex justify-center">
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                onClick={() => selectPortalTab("overview")}
-              >
-                Return to Overview
-              </Button>
-            </div>
-          </Card>
-        ))}
 
       {(activeTab === "settings" || activeTab === "telephony") && (
         <AgentSettingsView

@@ -17,9 +17,68 @@ interface Usage {
   records: Omit<ApiUsageRecord, "tokensOrUnits">[];
 }
 
+const CHART_BAR_HEIGHTS = [24, 42, 30, 62, 48, 76, 54, 68, 38, 84, 58, 72, 46, 64];
+
+function ApiUsageSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="space-y-4">
+      <span className="sr-only">Loading gateway usage…</span>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3" aria-hidden="true">
+        {[0, 1, 2].map((idx) => (
+          <div key={idx} className="glass-panel rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="codos-skel h-3 w-24" />
+              <span className="codos-skel h-4 w-4 rounded" />
+            </div>
+            <span className="codos-skel h-6 w-20" />
+          </div>
+        ))}
+      </div>
+      <section className="glass-panel rounded-2xl p-5 space-y-4" aria-hidden="true">
+        <div className="flex items-center justify-between gap-2">
+          <span className="codos-skel h-4 w-36" />
+          <span className="codos-skel h-3 w-28" />
+        </div>
+        <div className="h-36 flex items-end gap-2 border-b border-[#F1F5F9]/10">
+          {CHART_BAR_HEIGHTS.map((height, idx) => (
+            <span
+              key={idx}
+              className="codos-skel flex-1 rounded-t-md rounded-b-none"
+              style={{ height: `${height}%` }}
+            />
+          ))}
+        </div>
+        <div className="flex justify-between">
+          <span className="codos-skel h-2.5 w-16" />
+          <span className="codos-skel h-2.5 w-12" />
+        </div>
+      </section>
+      <section className="glass-panel rounded-2xl p-5 space-y-3" aria-hidden="true">
+        <div className="flex items-center justify-between gap-3">
+          <span className="codos-skel h-4 w-32" />
+          <span className="codos-skel h-8 w-24 rounded-lg" />
+        </div>
+        <div className="space-y-2.5 pt-1">
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="grid grid-cols-4 gap-3 py-2 border-b border-[#F1F5F9]/5"
+            >
+              <span className="codos-skel h-3.5 w-28 max-w-full" />
+              <span className="codos-skel h-3.5 w-36 max-w-full" />
+              <span className="codos-skel h-3.5 w-12" />
+              <span className="codos-skel h-3.5 w-14" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function ApiUsageAnalytics({ api }: { api: MarketplaceApi }) {
   const { user, loading } = useAuth();
-  if (loading) return <p>Loading account...</p>;
+  if (loading) return <ApiUsageSkeleton />;
   if (!user) return <p>Sign in to see your gateway usage.</p>;
   return <AccountUsage key={user.id + ":" + api.slug} slug={api.slug} />;
 }
@@ -45,7 +104,7 @@ function AccountUsage({ slug }: { slug: string }) {
     return () => controller.abort();
   }, [request, slug]);
   if (error) return <p role="alert">Could not load gateway usage.</p>;
-  if (!usage) return <p>Loading gateway usage...</p>;
+  if (!usage) return <ApiUsageSkeleton />;
   const successful = (code: number) => code >= 200 && code < 300;
   const filtered = usage.records.filter(row => filter === "All" || successful(row.statusCode) === (filter === "Success"));
   const max = Math.max(1, ...usage.daily.map(day => day.requests));

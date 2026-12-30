@@ -32,6 +32,7 @@ import {
 import { api, VerificationExpired } from "../adminApi";
 import { canView, groups } from "./navigation";
 import StaffAccounts from "../StaffAccounts";
+import CallColleagueUsageSection from "../CallColleagueUsageSection";
 import CustomerDirectory, { type DirectoryCustomer as Customer } from "./CustomerDirectory";
 import TransactionReview from "./TransactionReview";
 import {
@@ -361,8 +362,8 @@ function AuthorizedOperations({root,section}:OperationsProps) {
         <Link href={href("customers")}><Users size={15}/>View customers</Link>
       </div>}
       {section==="security" && <section><h3>Session security</h3>
-        <p style={{color:"var(--sub)",marginBottom:"16px",lineHeight:1.6}}>Two-factor authentication is required. Sessions expire after 30 minutes of inactivity or eight hours in total.</p>
-        <div className="ops-row"><Replacement csrf={staff.csrf} root={root}/><Link className="ops-inline-link" href={root+"/login"}>Verify your identity again <ArrowRight size={14} aria-hidden="true"/></Link></div>
+        <p style={{color:"var(--sub)",marginBottom:"16px",lineHeight:1.6}}>Two-factor authentication is required. Sessions expire after 30 minutes of inactivity or eight hours in total. Trusted devices remain verified for 30 days unless revoked.</p>
+        <div className="ops-row"><Replacement csrf={staff.csrf} root={root}/><TrustedDevicesControl csrf={staff.csrf} count={staff.trustedDevices ?? 0}/><Link className="ops-inline-link" href={root+"/login"}>Verify your identity again <ArrowRight size={14} aria-hidden="true"/></Link></div>
       </section>}
       {serviceTab && !isDetailView && finance && (showSummarySkeleton ? <KpiGridSkeleton count={2} /> : summary && <div className="ops-grid">
         <section className="ops-kpi-card"><span className="ops-kpi-label">Net receipts</span><strong className="ops-kpi-value">{money(sum("payment",section)+sum("topup",section)-sum("refund",section))}</strong><span className="ops-kpi-meta">{start} through {end}</span></section>
@@ -430,6 +431,32 @@ function AuthorizedOperations({root,section}:OperationsProps) {
       {finance&&(section==="overview"||(section==="providers"&&!isGlobalEdit))&&<section><div className="ops-section-head"><h3>Latest provider balances</h3>{section==="providers"&&owner&&<button type="button" className="ops-btn-primary" disabled={!summary?.writes} onClick={()=>begin("snapshot","shared")}><Plus size={14} aria-hidden="true"/>Record balance snapshot</button>}</div>
         {showSummarySkeleton ? <KvListSkeleton rows={3} /> : summary?.providers?.length?<div className="ops-kv-list">{summary.providers.map(p=><div key={p.source} className="ops-kv-row"><div className="ops-kv-meta"><strong style={{textTransform:"capitalize"}}>{p.source}</strong><small>{p.created_at.slice(0,10)}</small>{p.stale&&<span className="ops-pill" data-tone="warn">Update needed</span>}{p.cents<2500&&<span className="ops-pill" data-tone="bad">Below $25</span>}</div><strong>{money(p.cents)}</strong></div>)}</div>:<p style={{color:"var(--sub)"}}>No balances recorded yet.</p>}</section>}
       {section==="settings"&&owner&&<StaffAccounts csrf={staff.csrf} root={root}/>}
+      {section==="call_colleague"&&!isDetailView&&!uid&&finance&&(
+        <CallColleagueUsageSection
+          csrf={staff.csrf}
+          owner={owner}
+          writesEnabled={Boolean(summary?.writes)}
+          refreshKey={version}
+          onOpenCustomer={customerId=>{
+            setDetailErrorUid(undefined);
+            navigate(address(customerId));
+            setHistory(1);
+            setNotice("");
+            setReceipt(undefined);
+            setError("");
+            scrollTop();
+          }}
+          onTopUpCustomer={customerId=>{
+            setDetailErrorUid(undefined);
+            navigate(address(customerId,"topup","call_colleague"));
+            setReview(undefined);
+            setReceipt(undefined);
+            setNotice("");
+            setError("");
+            scrollTop();
+          }}
+        />
+      )}
       {uid&&!selected&&<section role="status">{detailError?"Customer unavailable.":"Loading customer…"} <Link href={sectionPath}>Customer directory</Link></section>}
       {directory&&!uid&&<CustomerDirectory people={people} query={query} setQuery={setQuery} filters={filters}
         setFilters={setFilters} services={services} page={page} setPage={setPage} more={more} listState={listState}
@@ -594,6 +621,35 @@ function Replacement({csrf,root}:{csrf:string;root:string}){
   {error&&<p role="alert">{error}</p>}<button disabled={busy}>Verify and replace</button><button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancel</button></form>;
 }
 
+function TrustedDevicesControl({csrf,count}:{csrf:string;count:number}) {
+  const {refreshSession}=useAdminSession();
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState("");
+  const [error,setError]=useState("");
+  return <>
+    <button
+      type="button"
+      disabled={busy||count===0}
+      onClick={async()=>{
+        setBusy(true);setStatus("");setError("");
+        try{
+          await api("session/trusted-devices","DELETE",undefined,csrf);
+          await refreshSession();
+          setStatus("Revoked trusted devices. Authenticator verification will be required on next sign-in.");
+        }catch(cause){
+          setError((cause as Error).message);
+        }finally{
+          setBusy(false);
+        }
+      }}
+    >
+      {busy?"Revoking...":`Revoke trusted devices (${count})`}
+    </button>
+    {status&&<p role="status" style={{width:"100%",marginTop:"6px"}}>{status}</p>}
+    {error&&<p role="alert" style={{width:"100%",marginTop:"6px"}}>{error}</p>}
+  </>;
+}
+
 function AdminLogin({root}:{root:string}) {
   const router=useRouter();
   const {refreshSession}=useAdminSession();
@@ -603,6 +659,7 @@ function AdminLogin({root}:{root:string}) {
   const [challenge,setChallenge]=useState("");
   const [code,setCode]=useState("");
   const [recovery,setRecovery]=useState(false);
+  const [rememberDevice,setRememberDevice]=useState(false);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
 
@@ -633,6 +690,7 @@ function AdminLogin({root}:{root:string}) {
   function changeStep(next:string, useRecovery=false) {
     setChallenge(next);
     setRecovery(useRecovery);
+    if(!next) setRememberDevice(false);
     setCode("");
     setError("");
   }
@@ -646,7 +704,7 @@ function AdminLogin({root}:{root:string}) {
     setPending(true);
     setError("");
     try {
-      await api("session","POST",{challenge,code:value});
+      await api("session","POST",{challenge,code:value,remember_device:rememberDevice});
       await refreshSession();
       router.replace(root);
     } catch (cause) {
@@ -669,6 +727,11 @@ function AdminLogin({root}:{root:string}) {
       const result = await api("session/start","POST",{email,password,invitation:fields.get("invitation")||""});
       if(result.invitationRequired){setInvited(true);return}
       if(result.setup){setSetup(result);return}
+      if(result.authenticated){
+        await refreshSession();
+        router.replace(root);
+        return;
+      }
       changeStep(result.challenge);
     } catch (cause) {
       setError((cause as Error).message);
@@ -709,6 +772,17 @@ function AdminLogin({root}:{root:string}) {
       </label>
     )}
     {error&&<p role="alert">{error}</p>}
+    {challenge&&(
+      <label className="ops-remember-check">
+        <input
+          type="checkbox"
+          checked={rememberDevice}
+          disabled={pending}
+          onChange={e=>setRememberDevice(e.target.checked)}
+        />
+        <span>Remember this device for 30 days</span>
+      </label>
+    )}
     <button type="submit" disabled={pending}>{pending?"Checking...":challenge?"Verify":"Continue"}</button>
     {challenge&&<div className="ops-login-links">
       <button type="button" disabled={pending} onClick={()=>changeStep(challenge,!recovery)}>

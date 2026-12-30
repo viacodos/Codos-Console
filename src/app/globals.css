@@ -536,3 +536,71 @@ html[data-theme="light"] .model-hub > div :is(input, select):focus-visible {
   outline: 2px solid #0f766e;
   outline-offset: 2px;
 }
+
+/* Enterprise loading screen utilities */
+.codos-loading-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, #000 35%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, #000 35%, transparent 100%);
+}
+html[data-theme="light"] .codos-loading-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+}
+@keyframes codosProgressSweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(350%); }
+}
+.codos-progress-bar {
+  animation: codosProgressSweep 1.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .codos-progress-bar {
+    animation: none;
+    transform: translateX(75%);
+  }
+}
+
+/* Shared enterprise shimmer skeleton utility */
+@keyframes codosSkelShimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -50% 0; }
+}
+.codos-skel {
+  display: block;
+  border-radius: 0.5rem;
+  background-color: rgba(148, 163, 184, 0.14);
+}
+html[data-theme="light"] .codos-skel {
+  background-color: rgba(15, 23, 42, 0.08);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .codos-skel {
+    background-image: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(241, 245, 249, 0.09) 50%,
+      transparent 65%
+    );
+    background-size: 250% 100%;
+    animation: codosSkelShimmer 1.6s ease-in-out infinite;
+  }
+  html[data-theme="light"] .codos-skel {
+    background-image: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.72) 50%,
+      transparent 65%
+    );
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codos-skel {
+    animation: none;
+  }
+}

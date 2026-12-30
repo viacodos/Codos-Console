@@ -444,49 +444,6 @@ export function ccAuthFetch(
   });
 }
 
-async function ccAdminFetch(
-  input: RequestInfo | URL,
-  init: RequestInit = {}
-): Promise<Response> {
-  const headers = getCcAuthHeaders(init.headers);
-  const method = (init.method || "GET").toUpperCase();
-  if (method !== "GET" && method !== "HEAD" && !headers["X-CSRF"]) {
-    const sessionRes = await fetch(`${API_BASE_URL}/admin/session`, {
-      credentials: "include",
-      cache: "no-store",
-    });
-    if (sessionRes.ok) {
-      const sessionData = (await sessionRes.json().catch(() => ({}))) as {
-        csrf?: string;
-      };
-      if (sessionData.csrf) {
-        headers["X-CSRF"] = sessionData.csrf;
-      }
-    }
-  }
-  return callColleagueFetch(input, {
-    ...init,
-    credentials: "include",
-    headers,
-  });
-}
-
-async function readApiError(
-  response: Response,
-  fallback: string
-): Promise<string> {
-  const err = (await response.json().catch(() => ({}))) as {
-    detail?: string;
-  };
-  if (typeof err.detail === "string" && err.detail.trim()) {
-    return err.detail;
-  }
-  if (response.status === 401 || response.status === 404) {
-    return "Admin MFA session required. Sign in to the Admin Panel and refresh.";
-  }
-  return fallback;
-}
-
 export const api = {
   openBilling: async (
     action: "checkout" | "recharge" | "portal",
@@ -694,25 +651,6 @@ export const api = {
     return response.json();
   },
 
-  getPlatformUsageSummary: async (
-    month?: string
-  ): Promise<import("./types").PlatformUsageSummary> => {
-    const qs = month ? `?month=${encodeURIComponent(month)}` : "";
-    const response = await ccAdminFetch(
-      `${API_BASE_URL}/admin/call-colleague/usage/summary${qs}`,
-      { cache: "no-store" }
-    );
-    if (!response.ok) {
-      throw new Error(
-        await readApiError(
-          response,
-          "Failed to load platform customer usage summary."
-        )
-      );
-    }
-    return response.json();
-  },
-
   getAgentUsage: async (
     agentId: string,
     month?: string
@@ -763,65 +701,15 @@ export const api = {
   getCallColleagueRuntimeFlags: async (): Promise<{
     devAutoActivatePlan: boolean;
     devSelfRecharge: boolean;
+    adminBypassEnabled: boolean;
   }> => {
     const response = await fetch(`${API_BASE_URL}/call-colleague/runtime-flags`);
     if (!response.ok) {
-      return { devAutoActivatePlan: false, devSelfRecharge: false };
-    }
-    return response.json();
-  },
-
-  listCallColleagueSubscriptions: async (): Promise<{
-    subscriptions: import("./types").CallColleagueSubscriptionRow[];
-  }> => {
-    const response = await ccAdminFetch(
-      `${API_BASE_URL}/admin/call-colleague/subscriptions`,
-      { cache: "no-store" }
-    );
-    if (!response.ok) {
-      throw new Error(
-        await readApiError(
-          response,
-          "Failed to load Call Colleague subscriptions."
-        )
-      );
-    }
-    return response.json();
-  },
-
-  updateCallColleagueSubscription: async (
-    userId: string,
-    status: "active" | "pending_billing",
-    plan?: "starter" | "pro" | "enterprise"
-  ): Promise<{
-    subscription: {
-      id: string;
-      userId: string;
-      serviceType: string;
-      plan: string;
-      status: "active" | "pending_billing";
-      createdAt: string;
-    };
-    autoProvisioned?: {
-      agentId?: string;
-      virtualPhoneNumber?: string;
-      status: "active" | "failed";
-      alreadyProvisioned?: boolean;
-      error?: string;
-    } | null;
-  }> => {
-    const response = await ccAdminFetch(
-      `${API_BASE_URL}/admin/call-colleague/subscriptions/${encodeURIComponent(userId)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(plan ? { status, plan } : { status }),
-      }
-    );
-    if (!response.ok) {
-      throw new Error(
-        await readApiError(response, "Failed to update subscription status.")
-      );
+      return {
+        devAutoActivatePlan: false,
+        devSelfRecharge: false,
+        adminBypassEnabled: false,
+      };
     }
     return response.json();
   },

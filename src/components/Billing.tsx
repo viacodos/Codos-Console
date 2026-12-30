@@ -23,6 +23,63 @@ function downloadReceipt(r:Entry) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
+const INVOICE_SKEL_WIDTHS = ["w-44", "w-52", "w-40"];
+const TX_SKEL_WIDTHS = ["w-36", "w-44", "w-32"];
+const TX_META_WIDTHS = ["w-56", "w-48", "w-52"];
+
+function BillingSkeleton() {
+  return (
+    <div role="status" aria-busy="true" className="space-y-6">
+      <span className="sr-only">Loading billing records…</span>
+
+      <section className={panel} aria-hidden="true">
+        <span className="codos-skel h-4 w-24" />
+        <span className="codos-skel h-9 w-36" />
+        <span className="codos-skel h-3 w-48" />
+      </section>
+
+      <section className={panel} aria-hidden="true">
+        <span className="codos-skel h-6 w-28" />
+        <div className="space-y-2.5">
+          {INVOICE_SKEL_WIDTHS.map((width, idx) => (
+            <div
+              key={idx}
+              className="flex items-center justify-between gap-3 rounded-xl border border-current/15 bg-current/[0.02] px-4 py-3.5"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="codos-skel h-4 w-4 shrink-0 rounded" />
+                <span className={`codos-skel h-4 ${width} max-w-[60vw]`} />
+              </span>
+              <span className="flex items-center gap-2.5 shrink-0">
+                <span className="codos-skel h-5 w-16 rounded-full" />
+                <span className="codos-skel h-4 w-4 rounded" />
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className={panel} aria-hidden="true">
+        <span className="codos-skel h-6 w-48" />
+        <div className="space-y-1">
+          {TX_SKEL_WIDTHS.map((width, idx) => (
+            <div
+              key={idx}
+              className="flex flex-wrap items-center justify-between gap-3 border-t border-current/15 py-3.5"
+            >
+              <div className="space-y-2">
+                <span className={`codos-skel h-4 ${width}`} />
+                <span className={`codos-skel h-3.5 ${TX_META_WIDTHS[idx]} max-w-[70vw]`} />
+              </div>
+              <span className="codos-skel h-4 w-28" />
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export default function Billing() {
   const {request}=useAuth();
   const [rows,setRows]=useState<Entry[]>();
@@ -41,7 +98,7 @@ export default function Billing() {
   },[request,revision]);
   const {invoices, transactions, payments, due}=groupCustomerBilling(rows??[]);
   return <div className="space-y-6"><header><h1 className="text-3xl font-bold">Billing &amp; Invoices</h1><p>View invoices, payments and receipts across your services.</p></header>
-    {error?<p role="alert">Billing records could not be loaded. <button className="underline" onClick={()=>{setError(false);refresh(v=>v+1)}}>Retry</button></p>:!rows?<p role="status">Loading billing records…</p>:<>
+    {error?<p role="alert">Billing records could not be loaded. <button className="underline" onClick={()=>{setError(false);refresh(v=>v+1)}}>Retry</button></p>:!rows?<BillingSkeleton />:<>
     <section className={panel}><h2>Amount due</h2><strong className="text-3xl">{usd(invoices.reduce((n,r)=>n+due(r),0))}</strong></section>
     <section className={panel}><h2 className="text-xl font-bold">Invoices</h2>{!invoices.length&&<p>No invoices have been issued.</p>}
     <div className="space-y-2.5">

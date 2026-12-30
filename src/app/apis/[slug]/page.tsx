@@ -78,11 +78,20 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
     if (!isAuthenticated || !user) { setAuthOpen(true); return; }
     setCheckoutBusy(true); setCheckoutError(""); setCheckoutErrorNeedsAuth(false);
     try {
-      const plan = selectedPlan.id === "enterprise" ? "enterprise" : selectedPlan.id === "pro-monthly" ? "pro" : "starter";
+      const plan =
+        selectedPlan.id === "enterprise"
+          ? "enterprise"
+          : selectedPlan.id === "pro" || selectedPlan.id === "pro-monthly"
+            ? "pro"
+            : "starter";
       const service = api.slug.startsWith("skybeak") ? "skybeak" : "call_colleague";
       const result = await saveServiceSelection(request, service, plan);
       await refresh();
-      setNotice(result.status === "active" ? `${selectedPlan.name} is active.` : "Plan saved. Billing via Polar.sh will be enabled at launch.");
+      setNotice(
+        result.status === "active"
+          ? `${selectedPlan.name} is active on your account.`
+          : `${selectedPlan.name} plan saved (pending billing activation).`
+      );
     } catch (cause) { setCheckoutErrorNeedsAuth(needsAuthentication(cause)); setCheckoutError(cause instanceof Error ? cause.message : "Could not save your plan."); }
     finally { setCheckoutBusy(false); }
   };
@@ -121,14 +130,39 @@ function ApiDetailContent({ params }: { params: Promise<{ slug: string }> }) {
             </div>
           </div>
         </header>
-        {notice && <p role="status" className="mt-3 text-xs text-[#14B8A6]">{notice}</p>}
+        {notice && (
+          <div role="status" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#14B8A6]/30 bg-[#14B8A6]/10 px-4 py-2.5 text-xs text-[#14B8A6]">
+            <span>{notice}</span>
+            {api.slug === "call-colleague-api" && (
+              <Link href="/console#voice" className="font-bold underline hover:opacity-85">
+                Open Call Colleague Setup →
+              </Link>
+            )}
+          </div>
+        )}
         {selectedPlan && <div className="mt-3 rounded-xl border border-[#14B8A6]/30 bg-[#14B8A6]/5 p-4 text-sm">
-          <p className="font-semibold">{api.name} plan: {selectedPlan.name}</p>
+          <p className="font-semibold">{api.name} plan: {selectedPlan.name} ({selectedPlan.priceDisplay})</p>
+          {api.slug === "call-colleague-api" && (
+            <p className="mt-1.5 text-xs text-[#CBD5E1]">
+              This activates your Call Colleague subscription and API access. Configure your AI receptionist persona, Google Calendar, and phone number in the Console.
+            </p>
+          )}
           {authLoading && <p role="status" className="mt-2 text-xs text-[#CBD5E1]">Checking your session…</p>}
           {!authLoading && isAuthenticated && user && <p className="mt-1 text-xs text-[#CBD5E1]">Signed in as {user.full_name} ({user.email})</p>}
           {!authLoading && !isAuthenticated && <button type="button" onClick={() => setAuthOpen(true)} className="mt-3 text-xs font-semibold text-[#14B8A6] underline">Sign Up or Sign In to Continue</button>}
-          {!authLoading && isAuthenticated && user && <><p className="mt-2 text-xs text-[#CBD5E1]">Billing via Polar.sh will be enabled at launch. No payment is collected now.</p>
-          <button disabled={checkoutBusy} onClick={complete} className="mt-3 rounded-lg bg-[#14B8A6] px-4 py-2 text-xs font-bold text-[#0F172A] disabled:opacity-60">{checkoutBusy ? "Saving…" : "Confirm Plan & Continue"}</button></>}
+          {!authLoading && isAuthenticated && user && (
+            <>
+              <p className="mt-2 text-xs text-[#CBD5E1]">Confirming saves this plan to your Via Codos account. Complete billing or admin activation to unlock live provisioning and API keys.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button disabled={checkoutBusy} onClick={complete} className="rounded-lg bg-[#14B8A6] px-4 py-2 text-xs font-bold text-[#0F172A] disabled:opacity-60">{checkoutBusy ? "Saving…" : "Confirm Plan & Continue"}</button>
+                {api.slug === "call-colleague-api" && (
+                  <Link href="/console#voice" className="inline-flex items-center rounded-lg border border-[#F1F5F9]/20 px-4 py-2 text-xs font-semibold text-[#F1F5F9] hover:border-[#14B8A6]/60">
+                    Open Call Colleague Setup →
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
           {checkoutError && <p role="alert" className="mt-2 text-xs text-rose-300">{checkoutError} <button onClick={() => checkoutErrorNeedsAuth ? setAuthOpen(true) : complete()} className="underline">{checkoutErrorNeedsAuth ? "Login / Sign Up to Save" : "Retry save"}</button></p>}
         </div>}
         <div className="mt-5 flex gap-1 overflow-x-auto rounded-xl border border-[#F1F5F9]/10 bg-[#090D16]/40 p-1">

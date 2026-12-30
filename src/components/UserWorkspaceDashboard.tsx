@@ -13,23 +13,93 @@ const offerings: { id: ServiceType; name: string; description: string; tab: Work
   { id: "skybeak", name: "SkyBeak AI Models", description: "AI models and assistant workspace", tab: "llm" },
 ];
 
+function WorkspaceProfileSkeleton({ heading, panel }: { heading: string; panel: string }) {
+  return (
+    <section className="space-y-6" role="status" aria-busy="true">
+      <span className="sr-only">Loading profile and workspace…</span>
+      <div>
+        <span className="codos-skel h-3 w-32" />
+        <h1 className="mt-2 text-2xl font-bold sm:text-3xl">{heading}</h1>
+        <span className="codos-skel mt-2 h-4 w-72 max-w-full" />
+      </div>
+
+      <div className={`relative overflow-hidden rounded-3xl border p-5 backdrop-blur-xl sm:p-7 ${panel}`} aria-hidden="true">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-2">
+            <span className="codos-skel h-3 w-24" />
+            <span className="codos-skel h-6 w-44" />
+          </div>
+          <span className="codos-skel h-6 w-20 rounded-full" />
+        </div>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {["w-40", "w-28", "w-32", "w-36"].map((w, idx) => (
+            <div key={idx} className="space-y-2">
+              <span className="codos-skel h-3 w-20" />
+              <span className={`codos-skel h-4 ${w} max-w-full`} />
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/15 bg-emerald-400/5 p-4">
+          <div className="space-y-2">
+            <span className="codos-skel h-4 w-28" />
+            <span className="codos-skel h-3.5 w-44" />
+          </div>
+          <span className="codos-skel h-9 w-28 rounded-xl" />
+        </div>
+      </div>
+
+      <div className="space-y-2" aria-hidden="true">
+        <span className="codos-skel h-3 w-32" />
+        <span className="codos-skel h-6 w-44" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2" aria-hidden="true">
+        {[0, 1].map((idx) => (
+          <div key={idx} className={`rounded-3xl border p-5 backdrop-blur-xl sm:p-6 space-y-5 ${panel}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-2.5">
+                <span className="codos-skel h-5 w-5 rounded-md" />
+                <span className="codos-skel h-5 w-36" />
+                <span className="codos-skel h-3.5 w-52 max-w-full" />
+              </div>
+              <span className="codos-skel h-6 w-28 rounded-full" />
+            </div>
+            <div className="border-t border-current/10 pt-4 space-y-2">
+              <span className="codos-skel h-4 w-36" />
+              <span className="codos-skel h-4 w-48 max-w-full" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <span className="codos-skel h-9 w-36 rounded-xl" />
+              <span className="codos-skel h-9 w-28 rounded-xl" />
+              <span className="codos-skel h-9 w-28 rounded-xl" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function UserWorkspaceDashboard({ launch, heading = "My Profile & Workspace", isLightTheme = false }: {
   launch: (tab: WorkspaceTab) => void;
   heading?: string;
   isLightTheme?: boolean;
 }) {
-  const { user, dashboard, request, refresh } = useAuth();
+  const { user, dashboard, loading, request, refresh } = useAuth();
   const [plans, setPlans] = useState<Record<ServiceType, PaidPlan>>({ call_colleague: "starter", skybeak: "starter" });
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [newKey, setNewKey] = useState<string | null>(null);
 
-  if (!user || !dashboard) return null;
-
   const panel = isLightTheme
     ? "border-[#14213D]/15 bg-white/85 text-[#14213D] shadow-[0_18px_50px_rgba(20,33,61,0.08)]"
     : "border-emerald-300/15 bg-[#102332]/80 text-slate-100 shadow-[0_20px_60px_rgba(0,0,0,0.22)]";
   const muted = isLightTheme ? "text-[#14213D]/65" : "text-slate-400";
+
+  if (loading || (user && !dashboard)) {
+    return <WorkspaceProfileSkeleton heading={heading} panel={panel} />;
+  }
+
+  if (!user || !dashboard) return null;
 
   async function onboard(service: ServiceType) {
     setBusy(service);

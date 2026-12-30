@@ -45,9 +45,16 @@ export default function ApiKeyManager({ apiSlug }: { apiSlug: string; defaultRat
       {subscription?.status === "active" && <button onClick={generate} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-[#14B8A6] px-3 py-2 text-xs font-bold text-[#0F172A] disabled:opacity-60"><RefreshCw className="h-4 w-4" />{busy ? "Generating…" : "Generate / Rotate Key"}</button>}
     </div>
     {!user && <div className="mt-5 rounded-xl border border-[#14B8A6]/30 p-4 text-sm text-[#CBD5E1]">Sign in to manage your API key. <button onClick={() => setAuthOpen(true)} className="ml-2 font-bold text-[#14B8A6] underline">Login / Sign Up</button></div>}
-    {user && subscription?.status !== "active" && <div className="mt-5 rounded-xl border border-amber-400/25 p-4 text-sm text-[#CBD5E1]">{subscription?.status === "pending_billing" ? "Your plan is saved. Billing via Polar.sh will be enabled at launch." : "Choose a paid plan to activate API key access."} <Link href={`/apis/${apiSlug}?tab=pricing`} className="ml-2 font-bold text-[#14B8A6] underline">View plans</Link></div>}
+    {user && subscription?.status !== "active" && <div className="mt-5 rounded-xl border border-amber-400/25 p-4 text-sm text-[#CBD5E1]">{subscription?.status === "pending_billing" ? "Your plan is saved and awaiting billing activation. Complete billing or contact your administrator to activate API key access." : "Choose a paid plan to activate API key access."} <Link href={`/apis/${apiSlug}?tab=pricing`} className="ml-2 font-bold text-[#14B8A6] underline">View plans</Link></div>}
     {subscription?.status === "active" && <div className="mt-5 rounded-xl border border-white/10 bg-[#0B1423] p-4">
-      <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300"><ShieldCheck className="h-4 w-4" /> Active {subscription.plan} plan</div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300"><ShieldCheck className="h-4 w-4" /> Active {subscription.plan} plan</div>
+        {service === "call_colleague" && (
+          <Link href="/console#voice" className="rounded-lg border border-[#14B8A6]/40 px-3 py-1.5 text-xs font-semibold text-[#14B8A6] hover:bg-[#14B8A6]/10">
+            Configure Voice Agent &amp; Phone in Console →
+          </Link>
+        )}
+      </div>
       <p className="mt-2 font-mono text-sm text-[#CBD5E1]">{subscription.api_key_prefix || "No key yet"}</p>
       <p className="mt-2 text-xs text-[#CBD5E1]">Generating a new key replaces the previous key. Copy the new secret when it appears.</p>
     </div>}

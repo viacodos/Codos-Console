@@ -55,6 +55,7 @@ ORDERED_MIGRATIONS: tuple[str, ...] = (
     "014_usage_analytics_notifications.sql",
     "015_usage_analytics_telemetry.sql",
     "016_staff_invitations.sql",
+    "018_ops_trusted_devices.sql",
     "017_supabase_rls_lockdown.sql",
 )
 
@@ -64,6 +65,7 @@ REQUIRED_TABLES: tuple[str, ...] = (
     "service_balances",
     "ops_staff",
     "ops_sessions",
+    "ops_trusted_devices",
     "ops_events",
     "ops_staff_invites",
     "usage_notification_preferences",

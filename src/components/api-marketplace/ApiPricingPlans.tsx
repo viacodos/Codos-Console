@@ -20,11 +20,15 @@ export default function ApiPricingPlans({ api, onSubscribe }: Props) {
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
         {api.pricingPlans.map((plan) => (
           <article key={plan.id} className={`glass-panel rounded-2xl p-4 flex flex-col ${activePlan === plan.id ? "border-[#14B8A6]/60" : ""}`}>
-            <div className="flex items-center justify-between"><h3 className="text-sm font-bold">{plan.name}</h3>{plan.id === "pro-monthly" && <Sparkles className="w-4 h-4 text-[#14B8A6]" />}</div>
+            <div className="flex items-center justify-between"><h3 className="text-sm font-bold">{plan.name}</h3>{(plan.featured || plan.id === "pro-monthly" || plan.id === "pro") && <Sparkles className="w-4 h-4 text-[#14B8A6]" />}</div>
             <p className="mt-3 text-xl font-bold text-[#14B8A6]">{plan.priceDisplay}</p>
             <p className="mt-2 min-h-9 text-[10px] text-[#CBD5E1]">{plan.description}</p>
             <div className="mt-4 space-y-2 border-t border-[#F1F5F9]/10 pt-3 text-[10px]">
-              <Row label="Monthly requests" value={plan.monthlyRequestLimit?.toLocaleString() ?? "Usage-based"} />
+              {plan.monthlyQuotaLabel ? (
+                <Row label="Included quota" value={plan.monthlyQuotaLabel} />
+              ) : (
+                <Row label="Monthly requests" value={plan.monthlyRequestLimit?.toLocaleString() ?? "Usage-based"} />
+              )}
               <Row label="RPM cap" value={plan.rateLimitRpm.toLocaleString()} />
               <Row label="Overage" value={plan.overageRate} />
             </div>

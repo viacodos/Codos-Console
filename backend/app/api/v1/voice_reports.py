@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.services.voice_catalog import PLAN_USAGE_CONFIG, RECHARGE_PACK_CATALOG, WHOLESALE_VOICE_COST_PER_MIN
 from app.services.voice_usage import _compute_call_billed_minutes, _is_simulated_call, _parse_duration_seconds_from_label
 from app.core.database import get_db
-from app.core.security import get_current_active_user, require_admin
+from app.core.security import get_current_active_user, require_admin_reader
 from app.models.user import User
 from app.models.call_colleague import CcAppointment, CcQuotaPause, CcArchivedUsage, CcSyncJob, CcCallLog, CcMinuteRecharge, CcTenant
 from app.services.vapi_service import set_vapi_phone_number_route
@@ -155,7 +155,7 @@ def _serialize_recharge(r: CcMinuteRecharge) -> dict[str, Any]:
 async def get_platform_usage_summary(
     month: Optional[str] = Query(default=None),
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_admin_reader),
 ):
     """Returns server-side customer-wise voice usage & billing metrics across all tenants."""
     month_label, start_dt, end_dt = _resolve_month_bounds(month)
@@ -164,6 +164,12 @@ async def get_platform_usage_summary(
         select(CcTenant).order_by(CcTenant.created_at.desc())
     )
     tenants = tenants_res.scalars().all()
+    owner_ids = {t.user_id for t in tenants if t.user_id}
+    owners_by_id: dict[str, User] = {}
+    if owner_ids:
+        owners_res = await db.execute(select(User).where(User.id.in_(owner_ids)))
+        for owner in owners_res.scalars().all():
+            owners_by_id[owner.id] = owner
 
     calls_stmt = select(CcCallLog)
     appts_stmt = select(CcAppointment)
@@ -184,12 +190,19 @@ async def get_platform_usage_summary(
         appts_by_tenant[a.tenant_id].append(a)
 
     customers = [
-        _compute_tenant_usage(
-            t,
-            calls_by_tenant.get(t.id, []),
-            appts_by_tenant.get(t.id, []),
-            month_label,
-        )
+        {
+            **_compute_tenant_usage(
+                t,
+                calls_by_tenant.get(t.id, []),
+                appts_by_tenant.get(t.id, []),
+                month_label,
+            ),
+            "userId": t.user_id,
+            "canOpenCustomer": bool(
+                (owner_user := owners_by_id.get(t.user_id))
+                and owner_user.role == "user"
+            ),
+        }
         for t in tenants
     ]
     customers.sort(key=lambda item: (item["billedMinutes"], item["totalCalls"]), reverse=True)

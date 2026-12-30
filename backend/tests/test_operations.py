@@ -38,8 +38,9 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             raw = await conn.get_raw_connection()
             await raw.driver_connection.execute(Path("migrations/013_operations.sql").read_text(encoding="utf-8-sig"))
             await raw.driver_connection.execute(Path("migrations/016_staff_invitations.sql").read_text(encoding="utf-8-sig"))
+            await raw.driver_connection.execute(Path("migrations/018_ops_trusted_devices.sql").read_text(encoding="utf-8-sig"))
             await conn.execute(text(
-                "TRUNCATE TABLE ops_events, ops_sessions, ops_staff, service_balances, "
+                "TRUNCATE TABLE ops_events, ops_trusted_devices, ops_sessions, ops_staff, service_balances, "
                 "user_service_subscriptions, cc_minute_recharges, cc_billing_events, cc_tenants, users "
                 "RESTART IDENTITY CASCADE"
             ))
@@ -48,7 +49,7 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
         from app.core.database import engine
         async with engine.begin() as conn:
             await conn.execute(text(
-                "TRUNCATE TABLE ops_events, ops_sessions, ops_staff, service_balances, "
+                "TRUNCATE TABLE ops_events, ops_trusted_devices, ops_sessions, ops_staff, service_balances, "
                 "user_service_subscriptions, cc_minute_recharges, cc_billing_events, cc_tenants, users "
                 "RESTART IDENTITY CASCADE"
             ))
@@ -68,6 +69,7 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             ])
             raw = await conn.get_raw_connection()
             await raw.driver_connection.execute(Path("migrations/013_operations.sql").read_text(encoding="utf-8-sig"))
+            await raw.driver_connection.execute(Path("migrations/018_ops_trusted_devices.sql").read_text(encoding="utf-8-sig"))
         email = "mfa-owner@example.test"
         customer = "mfa-customer@example.test"
         password = os.urandom(20).hex()
@@ -510,15 +512,19 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
         from app.models.call_colleague import CcTenant
 
         owner_id = "cc-usage-owner"
+        finance_id = "cc-usage-finance"
         viewer_id = "cc-usage-viewer"
         customer_id = "cc-usage-customer"
         owner_cookie = "cc-owner-ops-cookie-123456"
+        finance_cookie = "cc-finance-ops-cookie-123456"
         viewer_cookie = "cc-viewer-ops-cookie-123456"
 
         async with AsyncSessionLocal.begin() as db:
             db.add_all([
                 User(id=owner_id, role="admin", email="cc-owner@example.test",
                      full_name="CC Owner", password_hash=hash_password("pw-test-1234")),
+                User(id=finance_id, role="admin", email="cc-finance@example.test",
+                     full_name="CC Finance", password_hash=hash_password("pw-test-1234")),
                 User(id=viewer_id, role="admin", email="cc-viewer@example.test",
                      full_name="CC Viewer", password_hash=hash_password("pw-test-1234")),
                 User(id=customer_id, role="user", email="cc-customer@example.test",
@@ -534,6 +540,7 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             ))
             for uid, perm, tok in [
                 (owner_id, "owner", owner_cookie),
+                (finance_id, "finance", finance_cookie),
                 (viewer_id, "viewer", viewer_cookie),
             ]:
                 await db.execute(text(
@@ -557,6 +564,9 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="https://test.local"
         ) as client:
+            unauth = await client.get(summary_url)
+            self.assertEqual(unauth.status_code, 401)
+
             no_cookie = await client.get(summary_url, headers=owner_auth)
             self.assertEqual(no_cookie.status_code, 401)
             self.assertIn("MFA", no_cookie.json()["detail"])
@@ -568,11 +578,34 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             self.assertIn("totals", body)
             self.assertIn("customers", body)
             self.assertEqual(body["totals"]["totalCustomers"], 1)
+            self.assertEqual(body["customers"][0]["userId"], customer_id)
+            self.assertTrue(body["customers"][0]["canOpenCustomer"])
+
+            # Cookie-only Admin Panel auth (no Authorization bearer header)
+            cookie_only_summary = await client.get(summary_url)
+            self.assertEqual(cookie_only_summary.status_code, 200, cookie_only_summary.text)
+
+            cookie_only_subs = await client.get(subs_url)
+            self.assertEqual(cookie_only_subs.status_code, 200, cookie_only_subs.text)
+
+            csrf = (await client.get("/api/v1/admin/session")).json()["csrf"]
+            cookie_no_csrf = await client.patch(
+                f"{subs_url}/{customer_id}",
+                json={"status": "active", "plan": "starter"},
+            )
+            self.assertEqual(cookie_no_csrf.status_code, 403)
+
+            cookie_with_csrf = await client.patch(
+                f"{subs_url}/{customer_id}",
+                headers={"X-CSRF": csrf},
+                json={"status": "active", "plan": "starter"},
+            )
+            self.assertEqual(cookie_with_csrf.status_code, 200, cookie_with_csrf.text)
+            self.assertEqual(cookie_with_csrf.json()["subscription"]["status"], "active")
 
             ok_subs = await client.get(subs_url, headers=owner_auth)
             self.assertEqual(ok_subs.status_code, 200, ok_subs.text)
 
-            csrf = (await client.get("/api/v1/admin/session")).json()["csrf"]
             no_csrf = await client.patch(
                 f"{subs_url}/{customer_id}",
                 headers=owner_auth,
@@ -588,6 +621,20 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(with_csrf.status_code, 200, with_csrf.text)
             self.assertEqual(with_csrf.json()["subscription"]["status"], "active")
 
+            # Finance cookie-only auth: read-only access allowed, mutations rejected
+            client.cookies.set("codos_ops", finance_cookie, path="/api/v1/admin")
+            fin_summary = await client.get(summary_url)
+            self.assertEqual(fin_summary.status_code, 200, fin_summary.text)
+            fin_subs = await client.get(subs_url)
+            self.assertEqual(fin_subs.status_code, 200, fin_subs.text)
+            fin_csrf = (await client.get("/api/v1/admin/session")).json()["csrf"]
+            fin_patch = await client.patch(
+                f"{subs_url}/{customer_id}",
+                headers={"X-CSRF": fin_csrf},
+                json={"status": "pending_billing"},
+            )
+            self.assertEqual(fin_patch.status_code, 403)
+
             client.cookies.set("codos_ops", viewer_cookie, path="/api/v1/admin")
             viewer_res = await client.get(summary_url, headers=viewer_auth)
             self.assertEqual(viewer_res.status_code, 403)
@@ -595,3 +642,96 @@ class TestOperations(unittest.IsolatedAsyncioTestCase):
             client.cookies.clear()
             customer_res = await client.get(summary_url, headers=customer_auth)
             self.assertEqual(customer_res.status_code, 403)
+
+    async def test_trusted_device_remembers_mfa_for_30_days(self):
+        import httpx
+        from app.main import app
+        from app.core.database import AsyncSessionLocal
+        from app.core.operations import device_cookie, digest
+
+        email = "trusted-owner@example.test"
+        password = os.urandom(20).hex()
+        totp_key = base64.b32encode(os.urandom(20)).decode()
+        now = int(time.time())
+        owner_id = "trusted-owner-id"
+
+        async with AsyncSessionLocal.begin() as db:
+            db.add(User(
+                id=owner_id,
+                role="admin",
+                email=email,
+                full_name="Trusted Owner",
+                password_hash=hash_password(password),
+            ))
+            await db.flush()
+            await db.execute(text(
+                "INSERT INTO ops_staff(user_id, permission, secret, recovery, last_step) "
+                "VALUES(:uid, 'owner', :secret, '[]'::jsonb, 0)"
+            ), {"uid": owner_id, "secret": encrypt_secret(totp_key)})
+
+        otp_code = TOTP(base64.b32decode(totp_key), 6, SHA1(), 30).generate(now).decode()
+        prefix = "/api/v1/admin/session"
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://test.local"
+        ) as client:
+            with patch("app.core.operations.time", SimpleNamespace(time=lambda: now)):
+                start_res = await client.post(
+                    prefix + "/start", json={"email": email, "password": password}
+                )
+                self.assertEqual(start_res.status_code, 200, start_res.text)
+                challenge = start_res.json()["challenge"]
+
+                verify_res = await client.post(
+                    prefix,
+                    json={"challenge": challenge, "code": otp_code, "remember_device": True},
+                )
+                self.assertEqual(verify_res.status_code, 200, verify_res.text)
+                raw_device = client.cookies.get(device_cookie)
+                self.assertTrue(raw_device)
+
+                async with AsyncSessionLocal() as db:
+                    stored = await db.scalar(
+                        text("SELECT digest FROM ops_trusted_devices WHERE staff_id=:uid"),
+                        {"uid": owner_id},
+                    )
+                self.assertEqual(stored, digest(raw_device))
+
+                me = (await client.get(prefix)).json()
+                self.assertEqual(me["trustedDevices"], 1)
+                csrf = me["csrf"]
+
+                # Drop session cookie while keeping trusted device cookie
+                client.cookies.delete("codos_ops", path="/api/v1/admin")
+                self.assertEqual((await client.get(prefix)).status_code, 404)
+
+                # Wrong password still fails even on a trusted device
+                bad_pw = await client.post(
+                    prefix + "/start", json={"email": email, "password": "wrong-password"}
+                )
+                self.assertEqual(bad_pw.status_code, 401)
+
+                # Valid password skips MFA and issues a fresh ops session cookie
+                trusted_start = await client.post(
+                    prefix + "/start", json={"email": email, "password": password}
+                )
+                self.assertEqual(trusted_start.status_code, 200, trusted_start.text)
+                self.assertTrue(trusted_start.json().get("authenticated"))
+                self.assertTrue(client.cookies.get("codos_ops"))
+
+                fresh_me = (await client.get(prefix)).json()
+                csrf = fresh_me["csrf"]
+
+                # Revoking clears all trusted devices and forces MFA next sign-in
+                revoke_res = await client.delete(
+                    prefix + "/trusted-devices", headers={"X-CSRF": csrf}
+                )
+                self.assertEqual(revoke_res.status_code, 200, revoke_res.text)
+                self.assertEqual(revoke_res.json()["revoked"], 1)
+
+                client.cookies.delete("codos_ops", path="/api/v1/admin")
+                next_start = await client.post(
+                    prefix + "/start", json={"email": email, "password": password}
+                )
+                self.assertEqual(next_start.status_code, 200, next_start.text)
+                self.assertIn("challenge", next_start.json())

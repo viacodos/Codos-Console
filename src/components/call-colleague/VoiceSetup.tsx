@@ -10,7 +10,7 @@ import { Sparkles, Check, Plus, Trash2, PhoneForwarded, ShieldAlert, BookOpen, T
 import { useOnboardingStore, useAdminStore, useCallColleagueNavigation } from "./CallColleagueContext";
 import { LLM_MODELS, VOICE_PERSONAS, CARRIER_FORWARDING_CODES, isLlmAllowedForPlan } from "./industryTemplates";
 import { AgentProvisionPayload, AvailablePhoneNumber, BillingCycle, KnowledgeFAQ, PhoneCountry, PhoneNumberType, PlanTier, TelephonySetupType } from "./types";
-import { Card, Button, Badge, Input, Select, AudioVisualizerOrb, cn } from "./ui";
+import { Card, Button, Badge, Input, Select, Modal, AudioVisualizerOrb, cn } from "./ui";
 import { useVapiWeb, api, speakWithPersona, stopPersonaSpeech } from "./hooks";
 
 function phonesCollide(a?: string | null, b?: string | null): boolean {
@@ -940,6 +940,8 @@ export const Step6CalendarAndPhone: React.FC = () => {
   const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null);
   const [showCheckout, setShowCheckout] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
+  const [pendingDeployPayload, setPendingDeployPayload] =
+    useState<AgentProvisionPayload | null>(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpChannel, setOtpChannel] = useState<"sms" | "call">("sms");
   const [otpMode, setOtpMode] = useState<"twilio" | "dev" | null>(null);
@@ -967,6 +969,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
   const [byoAuthToken, setByoAuthToken] = useState("");
   const [byoPhoneNumber, setByoPhoneNumber] = useState("");
   const [devAutoActivatePlan, setDevAutoActivatePlan] = useState(false);
+  const [adminBypassEnabled, setAdminBypassEnabled] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -975,6 +978,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
       .then((flags) => {
         if (!cancelled) {
           setDevAutoActivatePlan(Boolean(flags.devAutoActivatePlan));
+          setAdminBypassEnabled(Boolean(flags.adminBypassEnabled));
         }
       })
       .catch(() => {
@@ -1130,9 +1134,9 @@ export const Step6CalendarAndPhone: React.FC = () => {
 
   const selectedBackendPlan = state.planTier === "growth" ? "pro" : state.planTier;
   const ccSub = dashboard?.services?.call_colleague;
-  const isAdminUser = user?.role === "admin";
+  const canAdminBypass = Boolean(user?.role === "admin" && adminBypassEnabled);
   const canDeployLive = Boolean(
-    isAdminUser ||
+    canAdminBypass ||
       devAutoActivatePlan ||
       (ccSub?.status === "active" && ccSub.plan === selectedBackendPlan)
   );
@@ -1145,6 +1149,51 @@ export const Step6CalendarAndPhone: React.FC = () => {
     window.addEventListener("focus", check);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", check); };
   }, [awaitingPayment, refresh]);
+
+  const executeProvision = async (provisionPayload: AgentProvisionPayload) => {
+    setIsProvisioning(true);
+    setProvisionError(null);
+    setProvisionErrorNeedsAuth(false);
+    try {
+      const response = await api.provisionAgent(provisionPayload);
+      state.setProvisionedResult(response.agentId, response.virtualPhoneNumber);
+      login(user?.email || "owner@yourbusiness.com", state.businessName);
+      updateUser({
+        id: response.agentId,
+        email: user?.email || "owner@yourbusiness.com",
+        businessName: state.businessName,
+        industry: state.industry,
+        customIndustry:
+          state.industry === "custom" ? state.customIndustry.trim() : undefined,
+        virtualPhoneNumber: response.virtualPhoneNumber,
+        telephonySetupType: state.telephonySetupType,
+        forwardingNumber: state.forwardingNumber,
+        selectedCarrierId: state.selectedCarrierId,
+        isNumberVerified: state.isNumberVerified,
+        phoneCountry: state.phoneCountry,
+        timezone: state.timezone,
+        planTier: state.planTier,
+        voicePersona: state.voicePersona,
+        llmProvider: state.llmProvider,
+        llmModel: state.llmModel,
+        services: state.services,
+        departments: state.departments,
+        knowledgeFaqs: state.knowledgeFaqs,
+        operatingHours: state.operatingHours,
+      });
+      navigateTo("success");
+    } catch (error) {
+      reportServiceError("call_colleague");
+      setProvisionErrorNeedsAuth(needsAuthentication(error));
+      setProvisionError(
+        error instanceof Error
+          ? error.message
+          : "Could not save or provision your Call Colleague setup."
+      );
+    } finally {
+      setIsProvisioning(false);
+    }
+  };
 
   const handleProvisionConfirm = async () => {
     setShowCheckout(false);
@@ -1195,7 +1244,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
         ...(byoConfig ? { byoTwilio: byoConfig } : {}),
       };
 
-      if (!isAdminUser && !devAutoActivatePlan) {
+      if (!canAdminBypass && !devAutoActivatePlan) {
         const selection = await saveServiceSelection(
           request,
           "call_colleague",
@@ -1216,35 +1265,12 @@ export const Step6CalendarAndPhone: React.FC = () => {
         }
       }
 
-      if (!useByoTwilio && provisionPayload.selectedPhoneNumber &&
-          !window.confirm("Deploy this agent and purchase " + provisionPayload.selectedPhoneNumber + "? Phone service charges may apply.")) return;
-      const response = await api.provisionAgent(provisionPayload);
-      state.setProvisionedResult(response.agentId, response.virtualPhoneNumber);
-      login(user?.email || "owner@yourbusiness.com", state.businessName);
-      updateUser({
-        id: response.agentId,
-        email: user?.email || "owner@yourbusiness.com",
-        businessName: state.businessName,
-        industry: state.industry,
-        customIndustry:
-          state.industry === "custom" ? state.customIndustry.trim() : undefined,
-        virtualPhoneNumber: response.virtualPhoneNumber,
-        telephonySetupType: state.telephonySetupType,
-        forwardingNumber: state.forwardingNumber,
-        selectedCarrierId: state.selectedCarrierId,
-        isNumberVerified: state.isNumberVerified,
-        phoneCountry: state.phoneCountry,
-        timezone: state.timezone,
-        planTier: state.planTier,
-        voicePersona: state.voicePersona,
-        llmProvider: state.llmProvider,
-        llmModel: state.llmModel,
-        services: state.services,
-        departments: state.departments,
-        knowledgeFaqs: state.knowledgeFaqs,
-        operatingHours: state.operatingHours,
-      });
-      navigateTo("success");
+      if (!useByoTwilio && provisionPayload.selectedPhoneNumber) {
+        setPendingDeployPayload(provisionPayload);
+        return;
+      }
+
+      await executeProvision(provisionPayload);
     } catch (error) {
       reportServiceError("call_colleague");
       setProvisionErrorNeedsAuth(needsAuthentication(error));
@@ -2126,6 +2152,66 @@ export const Step6CalendarAndPhone: React.FC = () => {
         billingCycle={billingCycle}
         canDeployLive={canDeployLive}
       />
+      <Modal
+        isOpen={Boolean(pendingDeployPayload)}
+        onClose={() => {
+          if (!isProvisioning) setPendingDeployPayload(null);
+        }}
+        title="Confirm Deployment & Number Purchase"
+        className="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <p>
+              Deploy this agent and purchase{" "}
+              <strong className="font-mono text-white">
+                {pendingDeployPayload?.selectedPhoneNumber}
+              </strong>
+              ? Phone service charges may apply.
+            </p>
+          </div>
+
+          <dl className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-slate-400">Agent</dt>
+              <dd className="truncate font-semibold text-white">{state.businessName}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-slate-400">Phone number</dt>
+              <dd className="font-mono font-semibold text-[#2DD4BF]">
+                {pendingDeployPayload?.selectedPhoneNumber}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-slate-400">Plan</dt>
+              <dd className="font-semibold capitalize text-white">{state.planTier}</dd>
+            </div>
+          </dl>
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button
+              variant="outline"
+              disabled={isProvisioning}
+              onClick={() => setPendingDeployPayload(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={isProvisioning}
+              onClick={() => {
+                const payload = pendingDeployPayload;
+                if (!payload) return;
+                setPendingDeployPayload(null);
+                void executeProvision(payload);
+              }}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Confirm &amp; Deploy
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <ServiceAuthModal open={showAuth} serviceName="your Call Colleague plan" onClose={() => setShowAuth(false)} onSuccess={() => setShowCheckout(true)} />
     </div>
   );

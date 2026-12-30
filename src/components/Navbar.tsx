@@ -10,8 +10,6 @@ import { SignOutButton } from "./SignOutButton";
 import { ServiceSessionAction } from "./auth/ServiceSessionAction";
 import {
   LayoutDashboard,
-  Sun,
-  Moon,
   X,
   ChevronRight,
 } from "lucide-react";
@@ -165,13 +163,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", nextTheme);
-    localStorage.setItem("codos-theme", nextTheme);
-    window.dispatchEvent(new Event(THEME_EVENT));
-  };
-
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 30);
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -273,27 +264,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </Suspense>
           {user && !showSessionAction && <span className="hidden 2xl:inline-block max-w-32 truncate rounded-xl border border-[#14B8A6]/35 bg-[#0F172A]/65 px-3 py-2 text-xs font-semibold text-[#F1F5F9]" title={`Signed in as ${user.full_name} (${user.email})`}>{user.full_name}</span>}
           <SignOutButton className={isLight ? "whitespace-nowrap border border-[#14213D]/20 bg-[#14213D] text-white hover:bg-[#0B0B0C]" : "whitespace-nowrap border border-[#14B8A6]/40 bg-[#14B8A6]/15 text-[#F1F5F9] hover:bg-[#14B8A6]/25"} />
-          {/* Theme Toggle Button (Sun / Moon) */}
-          <button
-            onClick={toggleTheme}
-            title={
-              isLight
-                ? "Switch to Dark Theme (#0F172A)"
-                : "Switch to light theme"
-            }
-            className={`w-9 h-9 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer ${
-              isLight
-                ? "bg-[#14213D] !text-[#FFFFFF] hover:bg-[#0B0B0C]"
-                : "bg-[#F1F5F9] text-[#0F172A] hover:bg-[#14B8A6]"
-            }`}
-            aria-label="Toggle Light/Dark Theme"
-          >
-            {isLight ? (
-              <Moon className="w-4 h-4 stroke-[2.2]" />
-            ) : (
-              <Sun className="w-4 h-4 stroke-[2.2]" />
-            )}
-          </button>
 
           {/* Frosted Equal Menu Circle */}
           <button

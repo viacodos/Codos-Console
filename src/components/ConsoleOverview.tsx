@@ -230,19 +230,24 @@ function AuthenticatedOverview({
             <PhoneCall className="w-4 h-4 text-[#14B8A6]" />
           </div>
           {loading && !snapshot ? (
-            <div className="h-8 w-28 rounded-lg bg-[#F1F5F9]/10 animate-pulse" />
-          ) : (
-            <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-              {balances?.minutes == null
-                ? "Unconfigured"
-                : `${fmtInt(balances.minutes)} min`}
+            <div className="space-y-2" aria-hidden="true">
+              <span className="codos-skel h-8 w-28" />
+              <span className="codos-skel h-3.5 w-44 max-w-full" />
             </div>
+          ) : (
+            <>
+              <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
+                {balances?.minutes == null
+                  ? "Unconfigured"
+                  : `${fmtInt(balances.minutes)} min`}
+              </div>
+              <div className="text-[11px] text-[#14B8A6] font-medium">
+                {snapshot?.voice
+                  ? `${fmtInt(snapshot.voice.billedMinutes)} billed min · ${fmtInt(snapshot.voice.totalCalls)} calls (30d)`
+                  : "Current account balance"}
+              </div>
+            </>
           )}
-          <div className="text-[11px] text-[#14B8A6] font-medium">
-            {snapshot?.voice
-              ? `${fmtInt(snapshot.voice.billedMinutes)} billed min · ${fmtInt(snapshot.voice.totalCalls)} calls (30d)`
-              : "Current account balance"}
-          </div>
         </div>
 
         <div className={`p-5 rounded-2xl border space-y-2 ${cardSurface}`}>
@@ -251,17 +256,22 @@ function AuthenticatedOverview({
             <BarChart3 className="w-4 h-4 text-[#14B8A6]" />
           </div>
           {loading && !snapshot ? (
-            <div className="h-8 w-28 rounded-lg bg-[#F1F5F9]/10 animate-pulse" />
-          ) : (
-            <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-              {balances?.tokens == null ? "Unconfigured" : fmtInt(balances.tokens)}
+            <div className="space-y-2" aria-hidden="true">
+              <span className="codos-skel h-8 w-28" />
+              <span className="codos-skel h-3.5 w-44 max-w-full" />
             </div>
+          ) : (
+            <>
+              <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
+                {balances?.tokens == null ? "Unconfigured" : fmtInt(balances.tokens)}
+              </div>
+              <div className="text-[11px] text-[#14B8A6] font-medium">
+                {snapshot?.skybeak
+                  ? `${fmtInt(snapshot.skybeak.totalTokens)} tokens · ${fmtInt(snapshot.skybeak.recordedRequests)} requests (30d)`
+                  : "Current account balance"}
+              </div>
+            </>
           )}
-          <div className="text-[11px] text-[#14B8A6] font-medium">
-            {snapshot?.skybeak
-              ? `${fmtInt(snapshot.skybeak.totalTokens)} tokens · ${fmtInt(snapshot.skybeak.recordedRequests)} requests (30d)`
-              : "Current account balance"}
-          </div>
         </div>
 
         <div className={`p-5 rounded-2xl border space-y-2 ${cardSurface}`}>
@@ -270,19 +280,24 @@ function AuthenticatedOverview({
             <CreditCard className="w-4 h-4 text-[#14B8A6]" />
           </div>
           {loading && !snapshot ? (
-            <div className="h-8 w-28 rounded-lg bg-[#F1F5F9]/10 animate-pulse" />
-          ) : (
-            <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
-              {balances?.prepaidCents == null
-                ? "Unconfigured"
-                : fmtUsd(balances.prepaidCents)}
+            <div className="space-y-2" aria-hidden="true">
+              <span className="codos-skel h-8 w-28" />
+              <span className="codos-skel h-3.5 w-44 max-w-full" />
             </div>
+          ) : (
+            <>
+              <div className="text-2xl font-bold font-mono text-[#F1F5F9]">
+                {balances?.prepaidCents == null
+                  ? "Unconfigured"
+                  : fmtUsd(balances.prepaidCents)}
+              </div>
+              <div className="text-[11px] text-[#14B8A6] font-medium">
+                {snapshot?.marketplace
+                  ? `${fmtInt(snapshot.marketplace.recordedRequests)} gateway requests (30d)`
+                  : "Available prepaid balance"}
+              </div>
+            </>
           )}
-          <div className="text-[11px] text-[#14B8A6] font-medium">
-            {snapshot?.marketplace
-              ? `${fmtInt(snapshot.marketplace.recordedRequests)} gateway requests (30d)`
-              : "Available prepaid balance"}
-          </div>
         </div>
       </div>
 
@@ -331,11 +346,18 @@ function AuthenticatedOverview({
                   }`}
                 />
               </div>
-              <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                {snapshot?.voice
-                  ? `${fmtInt(snapshot.voice.agents.length)} agent${snapshot.voice.agents.length === 1 ? "" : "s"} · ${fmtInt(snapshot.voice.totalCalls)} calls recorded in the last 30 days.`
-                  : "Autonomous voice telephony agent handling inbound support and scheduling."}
-              </p>
+              {loading && !snapshot ? (
+                <div className="space-y-2" aria-hidden="true">
+                  <span className="codos-skel h-3.5 w-full" />
+                  <span className="codos-skel h-3.5 w-3/4" />
+                </div>
+              ) : (
+                <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
+                  {snapshot?.voice
+                    ? `${fmtInt(snapshot.voice.agents.length)} agent${snapshot.voice.agents.length === 1 ? "" : "s"} · ${fmtInt(snapshot.voice.totalCalls)} calls recorded in the last 30 days.`
+                    : "Autonomous voice telephony agent handling inbound support and scheduling."}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -380,11 +402,18 @@ function AuthenticatedOverview({
                   }`}
                 />
               </div>
-              <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                {snapshot?.skybeak
-                  ? `${fmtInt(snapshot.skybeak.models.length)} model${snapshot.skybeak.models.length === 1 ? "" : "s"} · ${fmtInt(snapshot.skybeak.recordedRequests)} requests in the last 30 days.`
-                  : "Configure custom RAG models grounded on your documents and databases."}
-              </p>
+              {loading && !snapshot ? (
+                <div className="space-y-2" aria-hidden="true">
+                  <span className="codos-skel h-3.5 w-full" />
+                  <span className="codos-skel h-3.5 w-3/4" />
+                </div>
+              ) : (
+                <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
+                  {snapshot?.skybeak
+                    ? `${fmtInt(snapshot.skybeak.models.length)} model${snapshot.skybeak.models.length === 1 ? "" : "s"} · ${fmtInt(snapshot.skybeak.recordedRequests)} requests in the last 30 days.`
+                    : "Configure custom RAG models grounded on your documents and databases."}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -416,11 +445,18 @@ function AuthenticatedOverview({
                   </div>
                 </div>
               </div>
-              <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
-                {snapshot?.marketplace
-                  ? `${fmtInt(snapshot.marketplace.recordedRequests)} request${snapshot.marketplace.recordedRequests === 1 ? "" : "s"} across ${fmtInt(snapshot.marketplace.products.length)} consumed API${snapshot.marketplace.products.length === 1 ? "" : "s"} (30d).`
-                  : "Browse official Via Codos APIs, manage keys, and monitor gateway usage."}
-              </p>
+              {loading && !snapshot ? (
+                <div className="space-y-2" aria-hidden="true">
+                  <span className="codos-skel h-3.5 w-full" />
+                  <span className="codos-skel h-3.5 w-3/4" />
+                </div>
+              ) : (
+                <p className="text-xs text-[#F1F5F9]/75 leading-relaxed">
+                  {snapshot?.marketplace
+                    ? `${fmtInt(snapshot.marketplace.recordedRequests)} request${snapshot.marketplace.recordedRequests === 1 ? "" : "s"} across ${fmtInt(snapshot.marketplace.products.length)} consumed API${snapshot.marketplace.products.length === 1 ? "" : "s"} (30d).`
+                    : "Browse official Via Codos APIs, manage keys, and monitor gateway usage."}
+                </p>
+              )}
             </div>
             <Link
               href="/apis"
@@ -465,7 +501,10 @@ function AuthenticatedOverview({
         </div>
 
         {loading && !snapshot ? (
-          <div className="h-12 rounded-xl bg-[#F1F5F9]/10 animate-pulse" />
+          <div className="space-y-2" aria-hidden="true">
+            <span className="codos-skel h-10 w-full rounded-xl" />
+            <span className="codos-skel h-10 w-full rounded-xl" />
+          </div>
         ) : sortedAlerts.length > 0 ? (
           <ul className="space-y-2">
             {sortedAlerts.map((alert) => (

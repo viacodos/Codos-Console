@@ -24,6 +24,7 @@ const plans = (price: string, rpm: number, limit: number): ApiPricingPlan[] => [
     pricingModel: "monthly_subscription",
     priceDisplay: "$49 / month",
     monthlyRequestLimit: limit,
+    featured: true,
     rateLimitRpm: rpm * 2,
     overageRate: price,
     description: "Higher quota and priority support for production workloads.",
@@ -37,6 +38,46 @@ const plans = (price: string, rpm: number, limit: number): ApiPricingPlan[] => [
     rateLimitRpm: rpm * 10,
     overageRate: "Contract rate",
     description: "Custom limits, security review, and a dedicated support path.",
+  },
+];
+
+const callColleaguePlans: ApiPricingPlan[] = [
+  {
+    id: "starter",
+    name: "Starter",
+    pricingModel: "monthly_subscription",
+    priceDisplay: "$99 / month",
+    monthlyRequestLimit: null,
+    monthlyQuotaLabel: "350 voice min / mo",
+    rateLimitRpm: 600,
+    overageRate: "$0.30 / min",
+    description:
+      "350 AI voice minutes/mo ($84/mo billed annually), dedicated AI receptionist, and REST API access.",
+  },
+  {
+    id: "pro",
+    name: "Growth / Pro",
+    pricingModel: "monthly_subscription",
+    priceDisplay: "$199 / month",
+    monthlyRequestLimit: null,
+    monthlyQuotaLabel: "900 voice min / mo",
+    featured: true,
+    rateLimitRpm: 1200,
+    overageRate: "$0.25 / min",
+    description:
+      "900 AI voice minutes/mo ($169/mo billed annually), priority telephony routing, calendar sync, and API access.",
+  },
+  {
+    id: "enterprise",
+    name: "Pro Enterprise",
+    pricingModel: "tiered",
+    priceDisplay: "$399 / month",
+    monthlyRequestLimit: null,
+    monthlyQuotaLabel: "2,000 voice min / mo",
+    rateLimitRpm: 3000,
+    overageRate: "$0.22 / min",
+    description:
+      "2,000 AI voice minutes/mo ($339/mo billed annually), multi-line concurrency, SLA, and full API access.",
   },
 ];
 
@@ -92,7 +133,7 @@ const firstPartyApis: MarketplaceApi[] = [
       endpoint("voice-session", "GET", "/calls/{session_id}", "Get call state and session metadata.", undefined, undefined, { session_id: "call_01", state: "connected", duration_seconds: 18 }, [{ name: "session_id", location: "path", required: true, description: "Call session identifier.", type: "string" }]),
       endpoint("voice-transcript", "GET", "/calls/{session_id}/transcript", "Retrieve speaker-diarized transcript and action items.", undefined, undefined, { session_id: "call_01", transcript: [], sentiment: "positive" }, [{ name: "session_id", location: "path", required: true, description: "Call session identifier.", type: "string" }]),
     ],
-    pricingPlans: plans("$0.08 / minute", 600, 25000),
+    pricingPlans: callColleaguePlans,
     status: "Published",
   },
   {

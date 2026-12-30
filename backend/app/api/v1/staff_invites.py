@@ -177,6 +177,7 @@ async def change(uid:str,body:StaffChange,staff=Depends(fresh_owner),db=Depends(
     await db.execute(text("update ops_staff set permission=:role where user_id=:id"),dict(role=body.role,id=uid))
     await db.execute(text("update users set account_status=:status where id=:id"),dict(status=body.status,id=uid))
     await db.execute(text("delete from ops_sessions where staff_id=:id"),{"id":uid})
+    await db.execute(text("delete from ops_trusted_devices where staff_id=:id"),{"id":uid})
     if body.role!="owner" or body.status!="active":
         await db.execute(text("""update ops_staff_invites set revoked_at=now() where inviter=:id
             and accepted_at is null and revoked_at is null"""),{"id":uid})

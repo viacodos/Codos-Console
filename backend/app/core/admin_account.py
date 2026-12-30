@@ -23,6 +23,7 @@ async def manage(action: str, email: str, password: str):
             if not account or account.role != "admin" or account.account_status != "active":
                 raise SystemExit("An active administrator account is required.")
             await db.execute(text("delete from ops_sessions where staff_id=:uid"), {"uid": account.id})
+            await db.execute(text("delete from ops_trusted_devices where staff_id=:uid"), {"uid": account.id})
         account.password_hash = hash_password(password)
     print("Administrator password saved.")
     if action == "create":

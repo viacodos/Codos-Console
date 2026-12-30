@@ -124,6 +124,7 @@ export function useUsageAnalytics() {
   const [loading, setLoading] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<AnalyticsApiError | Error | null>(null);
+  const [errorKey, setErrorKey] = useState<string>("");
 
   const abortRef = useRef<AbortController | null>(null);
   const inFlightRef = useRef<string | null>(null);
@@ -174,6 +175,7 @@ export function useUsageAnalytics() {
         setSnapshotKey("");
       }
       setError(null);
+      setErrorKey("");
 
       try {
         const data = await fetchAnalyticsSnapshot(request, filters, controller.signal);
@@ -199,6 +201,7 @@ export function useUsageAnalytics() {
             ? err
             : new Error("Unable to load analytics right now.")
         );
+        setErrorKey(reqKey);
       } finally {
         if (inFlightRef.current === reqKey) {
           inFlightRef.current = null;
@@ -228,6 +231,7 @@ export function useUsageAnalytics() {
         setSnapshotKey(reqKey);
         setLastUpdatedAt(data.generatedAt);
         setError(null);
+        setErrorKey("");
         window.dispatchEvent(
           new CustomEvent("codos:balances-updated", {
             detail: {
@@ -246,6 +250,7 @@ export function useUsageAnalytics() {
             ? err
             : new Error("Unable to load analytics right now.")
         );
+        setErrorKey(reqKey);
       })
       .finally(() => {
         if (inFlightRef.current === reqKey) {
@@ -320,14 +325,20 @@ export function useUsageAnalytics() {
     void loadSnapshot("refresh");
   }, [loadSnapshot]);
 
+  const currentError = error !== null && errorKey === currentKey ? error : null;
+  const isFetchingNewKey = Boolean(
+    userId && !dateValidationError && !snapshotMatchesFilters && !currentError
+  );
+  const effectiveLoading = loading || isFetchingNewKey;
+
   return {
     filters,
     dateValidationError,
     snapshot: snapshotMatchesFilters ? snapshot : null,
     lastUpdatedAt: snapshotMatchesFilters ? lastUpdatedAt : null,
-    loading,
+    loading: effectiveLoading,
     refreshing,
-    error,
+    error: currentError,
     setService,
     setPreset,
     setCustomRange,

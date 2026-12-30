@@ -242,8 +242,8 @@ export const CallColleagueProvider: React.FC<{
   );
 
   // Admin Store State
-  const [user, setUser] = useState<AdminUser | null>(DEFAULT_ADMIN_USER);
-  const [agents, setAgents] = useState<AdminUser[]>([DEFAULT_ADMIN_USER]);
+  const [user, setUser] = useState<AdminUser | null>(token ? null : DEFAULT_ADMIN_USER);
+  const [agents, setAgents] = useState<AdminUser[]>(token ? [] : [DEFAULT_ADMIN_USER]);
   const [agentsLoaded, setAgentsLoaded] = useState<boolean>(false);
   const [syncStates, setSyncStates] = useState<Record<string, VapiSyncStatus>>({});
   const vapiSyncStatus = user ? syncStates[user.id] ?? "idle" : "idle";
@@ -396,7 +396,7 @@ export const CallColleagueProvider: React.FC<{
             await loadTenantActivity(picked.id, () => !active);
           } else {
             setAgents([]);
-            setUser(DEFAULT_ADMIN_USER);
+            setUser(null);
             setCallLogs([]);
             setAppointments([]);
           }

@@ -1,7 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { notFound } from "next/navigation";
+import { EnterpriseLoadingScreen } from "@/components/EnterpriseLoadingScreen";
 import AdminShell from "./AdminShell";
-import { AdminShellSkeleton } from "./AdminSkeletons";
 
 type Props = { children: ReactNode; params: Promise<{ segment: string }> };
 
@@ -15,7 +15,11 @@ export default function Layout(props: Props) {
   return (
     <Suspense
       fallback={
-        <AdminShellSkeleton includeHeader label="Loading administration…" />
+        <EnterpriseLoadingScreen
+          title="Loading Via Codos Operations"
+          subtitle="Verifying your administrator session and MFA status…"
+          badge="MFA-protected session · Via Codos Operations"
+        />
       }
     >
       <SecuredLayout {...props} />

@@ -46,6 +46,8 @@ export interface ApiPricingPlan {
   pricingModel: ApiPricingModel;
   priceDisplay: string;
   monthlyRequestLimit: number | null;
+  monthlyQuotaLabel?: string;
+  featured?: boolean;
   rateLimitRpm: number;
   overageRate: string;
   description: string;

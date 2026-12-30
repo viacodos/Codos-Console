@@ -67,7 +67,14 @@ function BalanceMenu({ service }: Props) {
   }, [request, service]);
 
   function format(key: Service) {
-    if (balances === undefined) return "Loading...";
+    if (balances === undefined) {
+      return (
+        <>
+          <span className="codos-skel inline-block h-3.5 w-16 align-middle rounded-full" aria-hidden="true" />
+          <span className="sr-only">Loading balances</span>
+        </>
+      );
+    }
     const value = balances?.[key];
     if (value === null) return "Not set";
     if (typeof value !== "number") return "Unavailable";
@@ -84,7 +91,9 @@ function BalanceMenu({ service }: Props) {
     }}>
       <summary className="glass-panel flex cursor-pointer list-none items-center gap-2 whitespace-nowrap shrink-0 rounded-full px-3 py-2 font-semibold" aria-label="Service balances">
         <Wallet size={15} className="text-teal-500" />
-        <span className="hidden sm:inline">{service ? services[service] + " " + format(service) : "Balances"}</span>
+        <span className="hidden sm:inline-flex sm:items-center sm:gap-1.5">
+          {service ? <>{services[service]} {format(service)}</> : "Balances"}
+        </span>
       </summary>
       <div className="fixed inset-x-3 top-16 z-50 rounded-xl border border-teal-500/30 bg-slate-900 p-4 text-slate-100 shadow-xl [[data-theme=light]_&]:bg-white [[data-theme=light]_&]:text-slate-900 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
         {(Object.keys(services) as Service[]).map(key => (

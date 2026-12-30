@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useRouter, useSelectedLayoutSegment } from "next/navigation";
@@ -15,8 +16,6 @@ import { ViaCodosLogo } from "@/components/ViaCodosLogo";
 import {
   ShieldCheck,
   LogOut,
-  Sun,
-  Moon,
   LayoutDashboard,
   Users,
   CreditCard,
@@ -24,9 +23,31 @@ import {
   Layers,
   Activity,
   Settings,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+
+const OPS_SIDEBAR_KEY = "codos-ops-sidebar-collapsed";
+const OPS_SIDEBAR_EVENT = "codos-ops-sidebar-change";
+
+function subscribeOpsSidebar(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(OPS_SIDEBAR_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(OPS_SIDEBAR_EVENT, onStoreChange);
+  };
+}
+
+function getOpsSidebarSnapshot() {
+  try {
+    return window.localStorage.getItem(OPS_SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+import { EnterpriseLoadingScreen } from "@/components/EnterpriseLoadingScreen";
 import { api, type Staff } from "./adminApi";
-import { AdminShellSkeleton } from "./AdminSkeletons";
 import { groups, canView } from "./[[...section]]/navigation";
 import "./[[...section]]/operations.css";
 
@@ -69,6 +90,20 @@ export default function AdminShell({
   const router = useRouter();
   const [staff, setStaff] = useState<Staff | undefined>(undefined);
   const [error, setError] = useState("");
+  const collapsed = useSyncExternalStore(
+    subscribeOpsSidebar,
+    getOpsSidebarSnapshot,
+    () => false
+  );
+
+  const toggleSidebar = () => {
+    try {
+      window.localStorage.setItem(OPS_SIDEBAR_KEY, collapsed ? "0" : "1");
+    } catch {
+      // Ignore storage errors.
+    }
+    window.dispatchEvent(new Event(OPS_SIDEBAR_EVENT));
+  };
 
   const refreshSession = useCallback(async () => {
     const value = (await api("session")) as Staff;
@@ -122,22 +157,6 @@ export default function AdminShell({
         <span className="ops-role">
           <ShieldCheck size={15} /> {staff?.permission || "Admin"}
         </span>
-        <button
-          type="button"
-          className="ops-theme codos-cta-btn"
-          aria-label="Toggle light or dark theme"
-          onClick={() => {
-            const next =
-              document.documentElement.dataset.theme === "light"
-                ? "dark"
-                : "light";
-            document.documentElement.dataset.theme = next;
-            localStorage.setItem("codos-theme", next);
-          }}
-        >
-          <Sun size={16} className="ops-sun" />
-          <Moon size={16} className="ops-moon" />
-        </button>
         {staff && !login && (
           <button
             type="button"
@@ -175,11 +194,12 @@ export default function AdminShell({
   if (!staff) {
     return (
       <SessionContext.Provider value={contextValue}>
-        <main className="ops antialiased">
-          {bar}
-          <AdminShellSkeleton label="Checking access…" />
-          {children}
-        </main>
+        <EnterpriseLoadingScreen
+          title="Verifying administrator session"
+          subtitle="Confirming your MFA session and permissions…"
+          badge="MFA-protected session · Via Codos Operations"
+        />
+        {children}
       </SessionContext.Provider>
     );
   }
@@ -193,6 +213,18 @@ export default function AdminShell({
     }))
     .filter((group) => group.tabs.length);
 
+  const sidebarSections = [
+    { title: "Overview", names: ["Dashboard"] },
+    { title: "Operations", names: ["Customers", "Payments & Top-ups", "Finance"] },
+    { title: "Platform", names: ["Services", "Infrastructure"] },
+    { title: "System", names: ["Settings"] },
+  ]
+    .map((sec) => ({
+      title: sec.title,
+      items: visible.filter((group) => sec.names.includes(group.name)),
+    }))
+    .filter((sec) => sec.items.length > 0);
+
   const current = visible.find((group) =>
     group.tabs.some(([id]) => section === id)
   );
@@ -203,24 +235,75 @@ export default function AdminShell({
     <SessionContext.Provider value={contextValue}>
       <main className="ops antialiased">
         {bar}
-        <div className="ops-shell">
+        <div className="ops-shell" data-collapsed={collapsed ? "true" : "false"}>
           <aside>
-            <small>Administration</small>
-            <nav aria-label="Admin sections">
-              {visible.map((group) => {
-                const Icon = icons[group.name];
-                return (
-                  <Link
-                    key={group.name}
-                    href={href(group.tabs[0][0])}
-                    aria-current={current === group ? "location" : undefined}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    {group.name}
-                  </Link>
-                );
-              })}
-            </nav>
+            <div className="ops-aside-head">
+              <span className="ops-aside-head-title">Navigation</span>
+              <button
+                type="button"
+                className="ops-collapse-btn"
+                onClick={toggleSidebar}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                aria-expanded={!collapsed}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                {collapsed ? (
+                  <PanelLeftOpen size={16} aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose size={16} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+            <div className="ops-aside-scroll">
+              <nav aria-label="Admin sections" className="ops-aside-nav">
+                {sidebarSections.map((sec) => (
+                  <div key={sec.title} className="ops-nav-group">
+                    <small className="ops-nav-label">{sec.title}</small>
+                    {sec.items.map((group) => {
+                      const Icon = icons[group.name];
+                      return (
+                        <Link
+                          key={group.name}
+                          href={href(group.tabs[0][0])}
+                          aria-label={group.name}
+                          title={collapsed ? group.name : undefined}
+                          aria-current={current === group ? "location" : undefined}
+                        >
+                          <Icon size={16} aria-hidden="true" />
+                          <span>{group.name}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))}
+              </nav>
+            </div>
+            <div className="ops-aside-foot">
+              <div
+                className="ops-operator-card"
+                title={
+                  collapsed
+                    ? `${staff.permission} · ${staff.email} (MFA verified)`
+                    : undefined
+                }
+              >
+                <div className="ops-operator-badge" aria-hidden="true">
+                  <ShieldCheck size={15} />
+                </div>
+                <div className="ops-operator-copy">
+                  <div className="ops-operator-top">
+                    <span className="ops-operator-role">{staff.permission}</span>
+                    <span className="ops-operator-mfa">
+                      <span className="ops-operator-dot" aria-hidden="true" />
+                      MFA
+                    </span>
+                  </div>
+                  <span className="ops-operator-email" title={staff.email}>
+                    {staff.email}
+                  </span>
+                </div>
+              </div>
+            </div>
           </aside>
           <article>
             {error && <p role="alert">{error}</p>}

@@ -1,4 +1,9 @@
 import { useSyncExternalStore } from "react";
+import {
+  ACCESS_TOKEN_KEY,
+  notifySessionExpired,
+  shouldTriggerSessionExpiry,
+} from "@/lib/sessionEvents";
 
 export type ServiceType = "skybeak" | "call_colleague";
 
@@ -38,6 +43,18 @@ export function useServiceError(service?: ServiceType) {
 export async function serviceFetch(service: ServiceType, input: RequestInfo | URL, init?: RequestInit) {
   try {
     const response = await fetch(input, init);
+    if (response.status === 401 && typeof window !== "undefined") {
+      let storedToken: string | null = null;
+      try {
+        storedToken = window.localStorage.getItem(ACCESS_TOKEN_KEY);
+      } catch {
+        storedToken = null;
+      }
+      if (shouldTriggerSessionExpiry(input, init?.headers, storedToken)) {
+        notifySessionExpired(storedToken ?? undefined);
+        return response;
+      }
+    }
     if (!response.ok) reportServiceError(service);
     return response;
   } catch (error) {

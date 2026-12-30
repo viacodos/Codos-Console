@@ -15,7 +15,7 @@ from app.api.v1.voice_billing import router as billing_router
 from app.services.voice_usage import _compute_call_billed_minutes
 from app.services.voice_access import active_tier, require_phone, require_voice
 from app.core.database import get_db
-from app.core.security import get_current_active_user, require_admin
+from app.core.security import get_current_active_user, require_admin, require_admin_reader
 from app.models.user import CallColleagueOnboardingDraft, User, UserServiceSubscription
 from app.models.call_colleague import CcProvisionOperation, CcQuotaPause, CcArchivedUsage, CcCallLog, CcDepartment, CcKnowledgeFaq, CcMinuteRecharge, CcOperatingHour, CcService, CcTenant
 from app.services import twilio_telephony
@@ -107,6 +107,7 @@ async def get_call_colleague_runtime_flags():
     return {
         "devAutoActivatePlan": bool(settings.ALLOW_DEV_AUTO_ACTIVATE_PLAN),
         "devSelfRecharge": bool(settings.ALLOW_DEV_SELF_RECHARGE),
+        "adminBypassEnabled": settings.CC_ENVIRONMENT == "development",
     }
 
 
@@ -703,7 +704,7 @@ async def delete_agent(
 @router.get("/admin/call-colleague/subscriptions")
 async def list_call_colleague_subscriptions(
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_admin_reader),
 ):
     """Lists Call Colleague user subscriptions and saved onboarding drafts for admins."""
     subs = (

@@ -84,7 +84,7 @@ export const UsageAnalyticsDashboard: React.FC<UsageAnalyticsDashboardProps> = (
         aria-labelledby={`ua-tab-${filters.service}`}
       >
         {loading && !snapshot ? (
-          <AnalyticsSkeleton />
+          <AnalyticsSkeleton service={filters.service} />
         ) : error && !snapshot ? (
           <AnalyticsErrorState message={error.message} onRetry={refresh} />
         ) : snapshot ? (

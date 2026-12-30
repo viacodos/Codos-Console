@@ -185,8 +185,42 @@ function StatusBadge({ status }: { status: ConfiguredModelItem["status"] }) {
 
 function Loading() {
   return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-[#F1F5F9]/65">
-      <Loader2 className="w-5 h-5 animate-spin text-[#14B8A6]" /> Loading…
+    <div className="space-y-8" role="status" aria-busy="true" aria-label="Loading SkyBeak AI models">
+      <div className="space-y-4">
+        <div className="space-y-2" aria-hidden="true">
+          <span className="codos-skel h-7 w-56 rounded-lg" />
+          <span className="codos-skel h-4 w-72 max-w-full rounded-md" />
+        </div>
+        <div className="grid md:grid-cols-2 gap-5">
+          {[0, 1].map((idx) => (
+            <div
+              key={idx}
+              className="rounded-2xl glass-panel border border-[#F1F5F9]/10 p-6 flex gap-4"
+              aria-hidden="true"
+            >
+              <span className="codos-skel w-12 h-12 rounded-2xl shrink-0" />
+              <div className="flex-1 space-y-2.5">
+                <span className="codos-skel h-5 w-32 rounded-md" />
+                <span className="codos-skel h-3.5 w-44 rounded" />
+                <span className="codos-skel h-3 w-full rounded" />
+                <span className="codos-skel h-3 w-5/6 rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4" aria-hidden="true">
+        <div className="space-y-2">
+          <span className="codos-skel h-6 w-36 rounded-lg" />
+          <span className="codos-skel h-3.5 w-64 max-w-full rounded-md" />
+        </div>
+        <div className="rounded-2xl glass-panel border border-[#F1F5F9]/10 p-8 flex flex-col items-center gap-3">
+          <span className="codos-skel w-9 h-9 rounded-xl" />
+          <span className="codos-skel h-4 w-36 rounded" />
+          <span className="codos-skel h-3 w-56 max-w-full rounded" />
+        </div>
+      </div>
     </div>
   );
 }
@@ -1456,11 +1490,22 @@ function UsageScreen({ models, onError }: { models: ConfiguredModelItem[]; onErr
         ).map(([label, value]) => (
           <Panel key={label} className="p-5">
             <div className="text-xs text-[#F1F5F9]/65">{label}</div>
-            <div className="text-2xl font-bold text-[#14B8A6] mt-1">{value ?? "…"}</div>
+            {stats === null ? (
+              <span className="codos-skel h-8 w-20 mt-2" aria-hidden="true" />
+            ) : (
+              <div className="text-2xl font-bold text-[#14B8A6] mt-1">{value}</div>
+            )}
           </Panel>
         ))}
       </div>
-      <p className="text-xs text-[#F1F5F9]/60">Average answer time: {stats ? `${stats.avg_latency_ms} ms` : "…"}</p>
+      <p className="text-xs text-[#F1F5F9]/60">
+        Average answer time:{" "}
+        {stats ? (
+          `${stats.avg_latency_ms} ms`
+        ) : (
+          <span className="codos-skel inline-block h-3.5 w-16 align-middle" aria-hidden="true" />
+        )}
+      </p>
 
       <Panel className="p-6 space-y-4 max-w-2xl">
         <div>

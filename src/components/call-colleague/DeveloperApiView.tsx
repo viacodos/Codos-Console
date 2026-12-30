@@ -428,9 +428,32 @@ dispatch = httpx.post(
 
         <div className="space-y-3">
           {isLoadingKeys && apiKeys.length === 0 ? (
-            <p className="text-xs text-slate-500 py-4 text-center">
-              Loading API keys...
-            </p>
+            <div role="status" aria-busy="true" className="space-y-3">
+              <span className="sr-only">Loading API keys…</span>
+              {[0, 1].map((idx) => (
+                <div
+                  key={idx}
+                  aria-hidden="true"
+                  className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-2.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="codos-skel h-4 w-40" />
+                      <span className="codos-skel h-5 w-24 rounded-full" />
+                      <span className="codos-skel h-3.5 w-20" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="codos-skel h-6 w-44 rounded-lg" />
+                      <span className="codos-skel h-5 w-24 rounded" />
+                      <span className="codos-skel h-5 w-28 rounded" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="codos-skel h-8 w-20 rounded-lg" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : apiKeys.length === 0 ? (
             <p className="text-xs text-slate-500 py-4 text-center">
               No API keys minted for {activeBusinessName} yet. Generate one

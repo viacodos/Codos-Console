@@ -138,6 +138,9 @@ async def init_db():
         await ensure_usage_analytics_schema(conn)
         migration = Path(__file__).resolve().parents[2] / "migrations/016_staff_invitations.sql"
         await conn.execute(text(migration.read_text(encoding="utf-8")))
+        trusted_migration = Path(__file__).resolve().parents[2] / "migrations/018_ops_trusted_devices.sql"
+        raw = await conn.get_raw_connection()
+        await raw.driver_connection.execute(trusted_migration.read_text(encoding="utf-8"))
 
 
 async def get_db():

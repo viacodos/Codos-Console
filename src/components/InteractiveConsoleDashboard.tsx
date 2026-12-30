@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ServiceBalances } from "./ServiceBalances";
@@ -19,12 +19,31 @@ import {
   BrainCircuit,
   BarChart3,
   CreditCard,
-  ShieldCheck,
   ArrowRight,
-  Sun,
-  Moon,
   UserRound,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+
+const SIDEBAR_KEY = "codos-console-sidebar-collapsed";
+const SIDEBAR_EVENT = "codos-console-sidebar-change";
+
+function subscribeSidebar(onStoreChange: () => void) {
+  window.addEventListener("storage", onStoreChange);
+  window.addEventListener(SIDEBAR_EVENT, onStoreChange);
+  return () => {
+    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener(SIDEBAR_EVENT, onStoreChange);
+  };
+}
+
+function getSidebarSnapshot() {
+  try {
+    return window.localStorage.getItem(SIDEBAR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 type ConsoleTab = "overview" | "profile" | "voice" | "llm" | "analytics" | "billing";
 
@@ -38,9 +57,23 @@ export const InteractiveConsoleDashboard: React.FC<
 > = ({ initialTab = "overview", onReturnToLanding }) => {
   const [activeTab, setActiveTab] = useState<ConsoleTab>(initialTab);
   const [isLightTheme, setIsLightTheme] = useState(false);
-  const { user } = useAuth();
+  const sidebarCollapsed = useSyncExternalStore(
+    subscribeSidebar,
+    getSidebarSnapshot,
+    () => false
+  );
+  const { user, dashboard } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+
+  const toggleSidebar = () => {
+    try {
+      window.localStorage.setItem(SIDEBAR_KEY, sidebarCollapsed ? "0" : "1");
+    } catch {
+      // Ignore storage errors.
+    }
+    window.dispatchEvent(new Event(SIDEBAR_EVENT));
+  };
 
   useEffect(() => {
     if (pathname !== "/console") return;
@@ -95,12 +128,6 @@ export const InteractiveConsoleDashboard: React.FC<
     return () => observer.disconnect();
   }, []);
 
-  const toggleTheme = () => {
-    const nextTheme = isLightTheme ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", nextTheme);
-    localStorage.setItem("codos-theme", nextTheme);
-  };
-
   return (
     <div
       className={`codos-dashboard h-screen overflow-hidden flex flex-col antialiased transition-colors duration-300 ${
@@ -122,22 +149,6 @@ export const InteractiveConsoleDashboard: React.FC<
         <div className="flex items-center gap-2 sm:gap-3">
           <ServiceBalances service={activeTab === "voice" ? "minutes" : activeTab === "llm" ? "tokens" : undefined} />
 
-          {/* Theme Toggle Button */}
-          <button
-            onClick={toggleTheme}
-            title={
-              isLightTheme ? "Switch to Dark Theme" : "Switch to Light Theme"
-            }
-            className="codos-cta-btn w-8 h-8 rounded-full bg-[#14B8A6] text-[#0F172A] flex items-center justify-center shadow transition-all cursor-pointer"
-            aria-label="Toggle Light/Dark Theme"
-          >
-            {isLightTheme ? (
-              <Moon className="w-4 h-4" />
-            ) : (
-              <Sun className="w-4 h-4" />
-            )}
-          </button>
-
           {onReturnToLanding && (
             <button
               onClick={onReturnToLanding}
@@ -157,143 +168,360 @@ export const InteractiveConsoleDashboard: React.FC<
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {/* Left Sidebar */}
         <aside
-          className={`w-64 h-full overflow-y-auto border-r hidden md:flex flex-col justify-between p-4 flex-shrink-0 transition-colors duration-300 ${
+          className={`h-full border-r hidden md:flex flex-col justify-between flex-shrink-0 transition-[width,background-color,border-color] duration-200 ${
+            sidebarCollapsed ? "w-[68px]" : "w-[248px]"
+          } ${
             isLightTheme
-              ? "bg-[#FFFFFF] border-[#0B0B0C]/12"
-              : "bg-[#090E1A] border-[#F1F5F9]/10"
+              ? "bg-[#F8FAFC] border-slate-200"
+              : "bg-[#0B1120] border-[#F1F5F9]/10"
           }`}
         >
-          <div className="space-y-5">
-            <div
-              className={`text-[11px] font-bold uppercase tracking-wider px-3 ${
-                isLightTheme ? "text-[#0B0B0C]/60" : "text-[#F1F5F9]/50"
+          <div
+            className={`flex h-11 shrink-0 items-center border-b px-3 ${
+              sidebarCollapsed ? "justify-center" : "justify-between"
+            } ${isLightTheme ? "border-slate-200/80" : "border-[#F1F5F9]/8"}`}
+          >
+            {!sidebarCollapsed && (
+              <span
+                className={`px-1 text-[10px] font-semibold uppercase tracking-[0.09em] ${
+                  isLightTheme ? "text-slate-500" : "text-slate-500"
+                }`}
+              >
+                Navigation
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!sidebarCollapsed}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className={`grid h-7 w-7 cursor-pointer place-items-center rounded-lg border border-transparent transition-colors ${
+                isLightTheme
+                  ? "text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+                  : "text-slate-400 hover:bg-white/[0.06] hover:text-[#F1F5F9]"
               }`}
             >
-              Platform Services
-            </div>
-
-            <nav className="space-y-1.5">
-              {[
-                {
-                  id: "overview",
-                  label: "Dashboard Overview",
-                  icon: LayoutDashboard,
-                  badge: null,
-                },
-                ...(user?.role !== "admin" ? [{
-                  id: "profile",
-                  label: "My Profile & Workspace",
-                  icon: UserRound,
-                  badge: null,
-                }] : []),
-                {
-                  id: "voice",
-                  label: "Call Colleague",
-                  icon: PhoneCall,
-                  badge: "Live",
-                },
-                {
-                  id: "llm",
-                  label: "SkyBeak AI Models",
-                  icon: BrainCircuit,
-                  badge: "Multi",
-                },
-                {
-                  id: "analytics",
-                  label: "Usage & Analytics",
-                  icon: BarChart3,
-                  badge: null,
-                },
-                {
-                  id: "billing",
-                  label: "Billing & Invoices",
-                  icon: CreditCard,
-                  badge: null,
-                },
-              ].map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => selectTab(item.id as ConsoleTab)}
-                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer ${
-                      isActive
-                        ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A] shadow-md"
-                        : isLightTheme
-                        ? "text-[#0B0B0C]/80 hover:bg-[#14213D]/10 hover:text-[#14213D]"
-                        : "text-[#F1F5F9]/75 hover:bg-[#F1F5F9]/10 hover:text-[#F1F5F9]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Icon
-                        className={`w-4 h-4 ${
-                          isActive
-                            ? ""
-                            : isLightTheme
-                            ? "text-[#14213D]"
-                            : "text-[#14B8A6]"
-                        }`}
-                      />
-                      <span>{item.label}</span>
-                    </div>
-                    {item.badge && (
-                      <span
-                        className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-bold ${
-                          isActive
-                            ? "bg-black/20 !text-[#FFFFFF]"
-                            : isLightTheme
-                            ? "bg-[#14213D]/12 text-[#14213D]"
-                            : "bg-[#F1F5F9]/10 text-[#F1F5F9]/85"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
 
-          {/* Bottom account info */}
-          <div className="p-3.5 rounded-2xl glass-panel space-y-1.5">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#14B8A6]" />
-              <span className="text-[11px] font-bold text-[#F1F5F9]">
-                Enterprise Tier
-              </span>
-            </div>
-            <p className="text-[10px] text-[#F1F5F9]/70 leading-tight">
-              Single account governing both Codos Console services.
-            </p>
+          <div
+            className={`flex-1 overflow-y-auto py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              sidebarCollapsed ? "px-2.5 space-y-3" : "px-3 space-y-6"
+            }`}
+          >
+            {(
+              [
+                {
+                  title: "Workspace",
+                  items: [
+                    {
+                      id: "overview" as ConsoleTab,
+                      label: "Overview",
+                      icon: LayoutDashboard,
+                      status: undefined as "active" | "pending_billing" | undefined,
+                    },
+                    ...(user?.role !== "admin"
+                      ? [
+                          {
+                            id: "profile" as ConsoleTab,
+                            label: "Profile & Workspace",
+                            icon: UserRound,
+                            status: undefined as "active" | "pending_billing" | undefined,
+                          },
+                        ]
+                      : []),
+                  ],
+                },
+                {
+                  title: "Services",
+                  items: [
+                    {
+                      id: "voice" as ConsoleTab,
+                      label: "Call Colleague",
+                      icon: PhoneCall,
+                      status: dashboard?.services?.call_colleague?.status,
+                    },
+                    {
+                      id: "llm" as ConsoleTab,
+                      label: "SkyBeak AI",
+                      icon: BrainCircuit,
+                      status: dashboard?.services?.skybeak?.status,
+                    },
+                  ],
+                },
+                {
+                  title: "Insights & Billing",
+                  items: [
+                    {
+                      id: "analytics" as ConsoleTab,
+                      label: "Usage & Analytics",
+                      icon: BarChart3,
+                      status: undefined as "active" | "pending_billing" | undefined,
+                    },
+                    {
+                      id: "billing" as ConsoleTab,
+                      label: "Billing & Invoices",
+                      icon: CreditCard,
+                      status: undefined as "active" | "pending_billing" | undefined,
+                    },
+                  ],
+                },
+              ] as const
+            ).map((section, sectionIdx) => (
+              <div key={section.title} className="space-y-1.5">
+                {sidebarCollapsed ? (
+                  sectionIdx > 0 && (
+                    <div
+                      className={`mx-auto mb-2.5 h-px w-6 ${
+                        isLightTheme ? "bg-slate-200" : "bg-white/10"
+                      }`}
+                      aria-hidden="true"
+                    />
+                  )
+                ) : (
+                  <div className="px-2.5 text-[10px] font-semibold uppercase tracking-[0.09em] text-slate-500">
+                    {section.title}
+                  </div>
+                )}
+
+                <nav aria-label={section.title} className="space-y-0.5">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectTab(item.id)}
+                        aria-current={isActive ? "page" : undefined}
+                        aria-label={item.label}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        className={`group relative w-full flex items-center rounded-xl border text-[13px] transition-all cursor-pointer ${
+                          sidebarCollapsed
+                            ? "justify-center px-0 py-2.5"
+                            : "justify-between gap-2.5 px-3 py-2 text-left"
+                        } ${
+                          isActive
+                            ? isLightTheme
+                              ? "bg-[#0F766E]/10 text-[#0F172A] font-semibold border-[#0F766E]/20 shadow-[inset_3px_0_0_#0F766E]"
+                              : "bg-[#14B8A6]/12 text-[#F1F5F9] font-semibold border-[#14B8A6]/25 shadow-[inset_3px_0_0_#2DD4BF]"
+                            : isLightTheme
+                              ? "text-slate-600 font-medium border-transparent hover:bg-slate-200/60 hover:text-slate-900"
+                              : "text-[#94A3B8] font-medium border-transparent hover:bg-white/[0.04] hover:text-[#F1F5F9]"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 transition-colors ${
+                              isActive
+                                ? isLightTheme
+                                  ? "text-[#0F766E]"
+                                  : "text-[#2DD4BF]"
+                                : isLightTheme
+                                  ? "text-slate-400 group-hover:text-[#0F766E]"
+                                  : "text-[#64748B] group-hover:text-[#2DD4BF]"
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {!sidebarCollapsed && (
+                            <span className="truncate">{item.label}</span>
+                          )}
+                        </span>
+                        {item.status && (
+                          <span
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              sidebarCollapsed ? "absolute top-1.5 right-1.5" : ""
+                            } ${
+                              item.status === "active"
+                                ? "bg-emerald-400"
+                                : "bg-amber-400"
+                            }`}
+                            title={
+                              item.status === "active"
+                                ? "Active subscription"
+                                : "Pending billing"
+                            }
+                            aria-label={
+                              item.status === "active"
+                                ? "Active subscription"
+                                : "Pending billing"
+                            }
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
+            ))}
+          </div>
+
+          {/* Bottom account footer */}
+          <div
+            className={`shrink-0 border-t p-3 ${
+              isLightTheme ? "border-slate-200" : "border-[#F1F5F9]/10"
+            }`}
+          >
+            {user ? (
+              <div
+                title={
+                  sidebarCollapsed
+                    ? `${user.full_name} (${user.email})`
+                    : undefined
+                }
+                className={`flex items-center rounded-xl border ${
+                  sidebarCollapsed
+                    ? "justify-center p-1.5 border-transparent"
+                    : "gap-2.5 p-2.5"
+                } ${
+                  isLightTheme
+                    ? sidebarCollapsed
+                      ? ""
+                      : "border-slate-200 bg-white"
+                    : sidebarCollapsed
+                      ? ""
+                      : "border-white/10 bg-white/[0.03]"
+                }`}
+              >
+                <div
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold uppercase ${
+                    isLightTheme
+                      ? "bg-[#0F766E]/10 text-[#0F766E]"
+                      : "bg-[#14B8A6]/15 text-[#2DD4BF]"
+                  }`}
+                  aria-hidden="true"
+                >
+                  {(user.full_name || user.email || "U")
+                    .trim()
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => part[0])
+                    .join("")}
+                </div>
+                {!sidebarCollapsed && (
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`truncate text-xs font-semibold ${
+                          isLightTheme ? "text-slate-900" : "text-[#F1F5F9]"
+                        }`}
+                      >
+                        {user.full_name}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+                          user.role === "admin"
+                            ? isLightTheme
+                              ? "bg-sky-100 text-sky-800"
+                              : "bg-sky-500/15 text-sky-300"
+                            : dashboard && dashboard.onboarded_services.length > 0
+                              ? isLightTheme
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-emerald-500/15 text-emerald-300"
+                              : isLightTheme
+                                ? "bg-slate-100 text-slate-600"
+                                : "bg-white/10 text-slate-300"
+                        }`}
+                      >
+                        {user.role === "admin"
+                          ? "Admin"
+                          : dashboard && dashboard.onboarded_services.length > 0
+                            ? "Active"
+                            : "Workspace"}
+                      </span>
+                    </div>
+                    <p
+                      className={`truncate text-[11px] ${
+                        isLightTheme ? "text-slate-500" : "text-slate-400"
+                      }`}
+                      title={user.email}
+                    >
+                      {user.email}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ) : sidebarCollapsed ? (
+              <div
+                title="Guest Preview — Sign in for live workspace data"
+                className="flex items-center justify-center p-1.5"
+              >
+                <div
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    isLightTheme
+                      ? "bg-slate-200/70 text-slate-600"
+                      : "bg-white/10 text-slate-300"
+                  }`}
+                >
+                  <UserRound className="h-4 w-4" aria-hidden="true" />
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`rounded-xl border p-2.5 ${
+                  isLightTheme
+                    ? "border-slate-200 bg-white"
+                    : "border-white/10 bg-white/[0.03]"
+                }`}
+              >
+                <div
+                  className={`text-xs font-semibold ${
+                    isLightTheme ? "text-slate-900" : "text-[#F1F5F9]"
+                  }`}
+                >
+                  Guest Preview
+                </div>
+                <p
+                  className={`mt-0.5 text-[11px] leading-snug ${
+                    isLightTheme ? "text-slate-500" : "text-slate-400"
+                  }`}
+                >
+                  Sign in for live workspace data.
+                </p>
+              </div>
+            )}
           </div>
         </aside>
 
         {/* Right Dashboard Workspace */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 space-y-8">
           {/* Mobile Tab Navigation */}
-          <div className="md:hidden flex gap-2 overflow-x-auto pb-2">
+          <div className="md:hidden flex gap-1.5 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: "overview", label: "Overview" },
-              ...(user?.role !== "admin" ? [{ id: "profile", label: "Profile & Workspace" }] : []),
+              ...(user?.role !== "admin" ? [{ id: "profile", label: "Profile" }] : []),
               { id: "voice", label: "Call Colleague" },
-              { id: "llm", label: "Sky Beak LLM" },
-              { id: "analytics", label: "Usage & Analytics" },
-              { id: "billing", label: "Billing & Invoices" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                onClick={() => selectTab(t.id as ConsoleTab)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
-                  activeTab === t.id
-                    ? "codos-cta-btn bg-[#14B8A6] text-[#0F172A]"
-                    : "glass-panel text-[#F1F5F9]/80"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+              { id: "llm", label: "SkyBeak AI" },
+              { id: "analytics", label: "Analytics" },
+              { id: "billing", label: "Billing" },
+            ].map((t) => {
+              const isActive = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => selectTab(t.id as ConsoleTab)}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                    isActive
+                      ? isLightTheme
+                        ? "bg-[#0F766E]/10 border-[#0F766E]/25 text-[#0F766E]"
+                        : "bg-[#14B8A6]/15 border-[#14B8A6]/35 text-[#2DD4BF]"
+                      : isLightTheme
+                        ? "border-slate-200 bg-slate-50 text-slate-600"
+                        : "border-white/10 bg-white/[0.03] text-slate-400"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
           </div>
 
           {/* ========================================================

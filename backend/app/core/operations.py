@@ -21,6 +21,9 @@ import json
 
 router = APIRouter(prefix="/admin/session")
 cookie = "codos_ops"
+device_cookie = "codos_ops_device"
+TRUSTED_DEVICE_DAYS = 30
+TRUSTED_DEVICE_MAX_AGE = TRUSTED_DEVICE_DAYS * 86400
 
 
 def digest(value):
@@ -72,6 +75,7 @@ async def recover_mfa(email):
         if not uid:
             raise SystemExit("No active password-based staff administrator with that email.")
         await db.execute(text("delete from ops_sessions where staff_id=:uid"), {"uid": uid})
+        await db.execute(text("delete from ops_trusted_devices where staff_id=:uid"), {"uid": uid})
         await db.execute(text("""insert into ops_events(actor,action,customer,reason)
             values('cli','mfa_recovery',:uid,'Operator issued replacement invitation')"""), {"uid": uid})
     print("Private enrollment invitation (valid for 30 minutes):", invitation)
@@ -102,6 +106,44 @@ class Credentials(BaseModel):
 class Login(BaseModel):
     challenge: str = Field(max_length=2048)
     code: str = Field(max_length=32)
+    remember_device: bool = False
+
+
+async def _create_session(db: AsyncSession, request: Request, response: Response, staff, source: str = ""):
+    uid = staff.user_id
+    token = secrets.token_urlsafe(40)
+    await db.execute(text("delete from ops_sessions where digest=:old or created_at<now()-interval '8 hours'"),
+                     dict(old=digest(request.cookies.get(cookie, ""))))
+    await db.execute(text("insert into ops_sessions(digest,staff_id) values(:key,:uid)"),
+                     dict(key=digest(token), uid=uid))
+    await db.execute(text("insert into ops_events(actor,action,source) values(:uid,'login',:source)"),
+                     dict(uid=uid, source=source or None))
+    is_secure = settings.CC_ENVIRONMENT != "development" or request.url.scheme == "https"
+    response.set_cookie(cookie, token, httponly=True, secure=is_secure,
+                        samesite="strict", max_age=28800, path=settings.API_V1_STR + "/admin")
+
+
+async def _issue_trusted_device(db: AsyncSession, request: Request, response: Response, uid: str):
+    await db.execute(
+        text("delete from ops_trusted_devices where digest=:old or expires_at<now()"),
+        dict(old=digest(request.cookies.get(device_cookie, ""))),
+    )
+    device_token = secrets.token_urlsafe(40)
+    await db.execute(
+        text("""insert into ops_trusted_devices(digest,staff_id,expires_at)
+            values(:key,:uid,now()+interval '30 days')"""),
+        dict(key=digest(device_token), uid=uid),
+    )
+    is_secure = settings.CC_ENVIRONMENT != "development" or request.url.scheme == "https"
+    response.set_cookie(
+        device_cookie,
+        device_token,
+        httponly=True,
+        secure=is_secure,
+        samesite="strict",
+        max_age=TRUSTED_DEVICE_MAX_AGE,
+        path=settings.API_V1_STR + "/admin/session",
+    )
 
 
 async def login_account(email, request, db):
@@ -141,6 +183,19 @@ async def start_login(body: Credentials, request: Request, response: Response, d
         if time.time()-int(issued)>1800 or not hmac.compare_digest(expected,digest(body.invitation)):
             await reject(db,email,ip)
         return setup_response(staff,"invite",response)
+    raw_device = request.cookies.get(device_cookie, "")
+    if raw_device:
+        matched = await db.scalar(
+            text("""update ops_trusted_devices set last_used_at=now()
+                where digest=:key and staff_id=:uid and expires_at>now()
+                returning digest"""),
+            dict(key=digest(raw_device), uid=staff.user_id),
+        )
+        if matched:
+            await db.execute(text("delete from ops_trusted_devices where expires_at<now()"))
+            await _create_session(db, request, response, staff, source="trusted_device")
+            await db.commit()
+            return {"authenticated": True, "permission": staff.permission}
     payload = json.dumps(["ops-mfa-v1", email, challenge_binding(staff)]).encode()
     response.headers["Cache-Control"] = "no-store"
     return {"challenge": get_fernet().encrypt(payload).decode()}
@@ -165,14 +220,10 @@ async def login(body: Login, request: Request, response: Response, db: AsyncSess
     uid = staff.user_id
     await db.execute(text("update ops_staff set last_step=:step,recovery=recovery - cast(:code as text) where user_id=:uid"),
                      dict(step=step,code=recovery,uid=uid))
-    token = secrets.token_urlsafe(40)
-    await db.execute(text("delete from ops_sessions where digest=:old or created_at<now()-interval '8 hours'"),
-                     dict(old=digest(request.cookies.get(cookie,""))))
-    await db.execute(text("insert into ops_sessions(digest,staff_id) values(:key,:uid)"),dict(key=digest(token),uid=uid))
-    await db.execute(text("insert into ops_events(actor,action) values(:uid,'login')"),dict(uid=uid))
+    await _create_session(db, request, response, staff)
+    if body.remember_device:
+        await _issue_trusted_device(db, request, response, uid)
     await db.commit()
-    response.set_cookie(cookie,token,httponly=True,secure=settings.CC_ENVIRONMENT!="development" or request.url.scheme=="https",
-                        samesite="strict",max_age=28800,path=settings.API_V1_STR+"/admin")
     return {"permission":staff.permission}
 
 
@@ -237,16 +288,38 @@ async def confirm_setup(body: Login, request: Request, response: Response, db=De
     await db.execute(text("""update ops_staff set secret=:key,recovery=cast(:codes as jsonb),last_step=:step
         where user_id=:uid"""), dict(key=encrypt_secret(key),codes=json.dumps(list(map(digest,codes))),step=step,uid=staff.user_id))
     await db.execute(text("delete from ops_sessions where staff_id=:uid"),dict(uid=staff.user_id))
+    await db.execute(text("delete from ops_trusted_devices where staff_id=:uid"),dict(uid=staff.user_id))
     await db.execute(text("insert into ops_events(actor,action) values(:uid,'enrollment')"),dict(uid=staff.user_id))
     await db.commit()
+    response.delete_cookie(device_cookie,path=settings.API_V1_STR+"/admin/session")
     response.headers["Cache-Control"]="no-store"
     return {"codes":codes}
 
 
 @router.get("")
-async def current(response: Response, staff=Depends(session)):
+async def current(response: Response, staff=Depends(session), db: AsyncSession = Depends(get_db)):
+    trusted_devices = await db.scalar(
+        text("select count(*) from ops_trusted_devices where staff_id=:uid and expires_at>now()"),
+        dict(uid=staff["id"]),
+    )
     response.headers["Cache-Control"]="no-store"
-    return staff
+    return {**staff, "trustedDevices": int(trusted_devices or 0)}
+
+
+@router.delete("/trusted-devices")
+async def revoke_trusted_devices(response: Response, staff=Depends(session), db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        text("delete from ops_trusted_devices where staff_id=:uid returning digest"),
+        dict(uid=staff["id"]),
+    )
+    revoked = len(result.fetchall())
+    await db.execute(
+        text("insert into ops_events(actor,action,source) values(:uid,'trusted_devices_revoked',:count)"),
+        dict(uid=staff["id"], count=str(revoked)),
+    )
+    await db.commit()
+    response.delete_cookie(device_cookie, path=settings.API_V1_STR+"/admin/session")
+    return {"revoked": revoked}
 
 
 @router.delete("")

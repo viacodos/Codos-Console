@@ -424,18 +424,29 @@ html[data-theme="light"] .ua-select-trigger[data-open="true"] {
 
 .ua-skeleton {
   border-radius: 10px;
-  background: var(--ua-raised);
+  background-color: rgba(148, 163, 184, 0.15);
+}
+html[data-theme="light"] .ua-skeleton {
+  background-color: rgba(15, 23, 42, 0.08);
 }
 @media (prefers-reduced-motion: no-preference) {
   .ua-skeleton {
     background-image: linear-gradient(
       105deg,
       transparent 35%,
-      var(--ua-line) 50%,
+      rgba(241, 245, 249, 0.09) 50%,
       transparent 65%
     );
     background-size: 250% 100%;
-    animation: ua-shimmer 1.8s ease-in-out infinite;
+    animation: ua-shimmer 1.6s ease-in-out infinite;
+  }
+  html[data-theme="light"] .ua-skeleton {
+    background-image: linear-gradient(
+      105deg,
+      transparent 35%,
+      rgba(255, 255, 255, 0.72) 50%,
+      transparent 65%
+    );
   }
 }
 @media (prefers-reduced-motion: reduce) {
