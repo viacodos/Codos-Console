@@ -3,6 +3,15 @@ export const ACCESS_TOKEN_KEY = "codos_access_token";
 type SessionExpiredListener = (tokenUsed?: string) => void;
 
 const listeners = new Set<SessionExpiredListener>();
+let activeSession = false;
+
+export function setActiveSession(active: boolean): void {
+  activeSession = active;
+}
+
+export function hasActiveSession(): boolean {
+  return activeSession;
+}
 
 function decodeBase64Url(input: string): string {
   const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
@@ -62,26 +71,54 @@ function extractPathname(input: RequestInfo | URL): string {
   }
 }
 
+function hasHeader(headers: HeadersInit | undefined, name: string): boolean {
+  if (!headers) return false;
+  const target = name.toLowerCase();
+  if (typeof Headers !== "undefined" && headers instanceof Headers) {
+    return headers.has(target);
+  }
+  if (Array.isArray(headers)) {
+    return headers.some(([key, value]) => key.toLowerCase() === target && Boolean(value));
+  }
+  const record = headers as Record<string, string | undefined>;
+  return Object.keys(record).some((k) => k.toLowerCase() === target && Boolean(record[k]));
+}
+
+function hasCustomApiKeyOrAuthHeader(headers?: HeadersInit): boolean {
+  return (
+    hasHeader(headers, "authorization") ||
+    hasHeader(headers, "x-codos-api-key") ||
+    hasHeader(headers, "x-voice-api-key")
+  );
+}
+
 export function shouldTriggerSessionExpiry(
   input: RequestInfo | URL,
   headers: HeadersInit | undefined,
-  storedToken: string | null
+  sessionState: string | boolean | null
 ): boolean {
-  if (!storedToken) return false;
+  if (!sessionState) return false;
   const pathname = extractPathname(input);
   if (
     pathname.includes("/admin/") ||
     pathname.endsWith("/admin") ||
-    pathname.includes("/auth/")
+    pathname.includes("/auth/") ||
+    pathname.includes("/gateway/") ||
+    pathname.includes("/voice/v1/")
   ) {
     return false;
+  }
+  if (typeof sessionState === "boolean") {
+    const requestHeaders =
+      headers ?? (typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined);
+    return sessionState && !hasCustomApiKeyOrAuthHeader(requestHeaders);
   }
   const requestToken =
     extractBearerToken(headers) ??
     (typeof Request !== "undefined" && input instanceof Request
       ? extractBearerToken(input.headers)
       : null);
-  return requestToken === storedToken;
+  return requestToken === sessionState;
 }
 
 export function notifySessionExpired(tokenUsed?: string): void {

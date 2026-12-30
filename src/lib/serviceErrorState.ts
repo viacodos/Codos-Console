@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import {
-  ACCESS_TOKEN_KEY,
+  hasActiveSession,
   notifySessionExpired,
   shouldTriggerSessionExpiry,
 } from "@/lib/sessionEvents";
@@ -41,17 +41,15 @@ export function useServiceError(service?: ServiceType) {
 }
 
 export async function serviceFetch(service: ServiceType, input: RequestInfo | URL, init?: RequestInit) {
+  const credentials = init?.credentials ?? "include";
   try {
-    const response = await fetch(input, init);
+    const response = await fetch(input, { ...init, credentials });
     if (response.status === 401 && typeof window !== "undefined") {
-      let storedToken: string | null = null;
-      try {
-        storedToken = window.localStorage.getItem(ACCESS_TOKEN_KEY);
-      } catch {
-        storedToken = null;
-      }
-      if (shouldTriggerSessionExpiry(input, init?.headers, storedToken)) {
-        notifySessionExpired(storedToken ?? undefined);
+      if (
+        credentials === "include" &&
+        shouldTriggerSessionExpiry(input, init?.headers, hasActiveSession())
+      ) {
+        notifySessionExpired();
         return response;
       }
     }

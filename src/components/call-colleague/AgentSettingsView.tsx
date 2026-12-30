@@ -8,6 +8,7 @@ import { useAdminStore } from "./CallColleagueContext";
 import { ServiceItem, DepartmentRoute, KnowledgeFAQ } from "./types";
 import { LLM_MODELS, VOICE_PERSONAS, CARRIER_FORWARDING_CODES, isLlmAllowedForPlan } from "./industryTemplates";
 import { Card, Button, Badge, Input, Select, Modal, cn, triggerConfetti } from "./ui";
+import { TimezoneSelect } from "./TimezoneSelect";
 
 export const AgentSettingsView: React.FC<{ focusTelephony?: boolean }> = ({
   focusTelephony = false,
@@ -20,6 +21,7 @@ export const AgentSettingsView: React.FC<{ focusTelephony?: boolean }> = ({
     updateUser,
     setAdminVoicePersona,
     setAdminLlmModel,
+    setAdminTimezone,
     addAdminService,
     updateAdminService,
     removeAdminService,
@@ -1340,14 +1342,23 @@ export const AgentSettingsView: React.FC<{ focusTelephony?: boolean }> = ({
         </Card>
 
         <Card>
-          <div className="mb-3">
+          <div className="mb-4">
             <h3 className="text-base font-bold text-white flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#14B8A6]" /> Operating Hours (
-              {user.timezone})
+              <Clock className="w-4 h-4 text-[#14B8A6]" /> Operating Hours
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               Changes save to PostgreSQL and update your live Vapi prompt.
             </p>
+          </div>
+          <div className="mb-5 pb-5 border-b border-slate-800/60 max-w-md">
+            <TimezoneSelect
+              id="agent-operating-timezone"
+              value={user.timezone}
+              onChange={(tz) => {
+                setAdminTimezone(tz);
+                showSaved(`Operating timezone updated to ${tz}.`);
+              }}
+            />
           </div>
           <div className="divide-y divide-slate-800/60 text-xs">
             {user.operatingHours.map((h) => (

@@ -21,6 +21,11 @@ logger = logging.getLogger("call_colleague.twilio")
 _cached_verify_service_sid: Optional[str] = None
 
 SUPPORTED_COUNTRIES = {"US", "GB", "AU"}
+COUNTRY_NUMBER_TYPES: dict[str, tuple[str, ...]] = {
+    "US": ("local", "tollfree"),
+    "GB": ("local", "mobile", "tollfree"),
+    "AU": ("local", "mobile", "tollfree"),
+}
 NUMBER_TYPE_SEGMENTS = {
     "local": "Local",
     "mobile": "Mobile",
@@ -35,6 +40,32 @@ MONTHLY_PRICE_ESTIMATE = {
 
 def is_twilio_configured() -> bool:
     return bool(settings.TWILIO_ACCOUNT_SID and settings.TWILIO_AUTH_TOKEN)
+
+
+_TWILIO_URL_RE = re.compile(
+    r"https?://(?:[^/\s@]+@)?(?:api|verify)\.twilio\.com/[^\s'\")\]]*",
+    re.IGNORECASE,
+)
+_TWILIO_ACCOUNT_PATH_RE = re.compile(
+    r"/2010-04-01/Accounts/[^/\s'\")\]]+",
+    re.IGNORECASE,
+)
+_TWILIO_SID_RE = re.compile(r"\b(AC|VA|PN)[0-9a-fA-F]{32}\b")
+
+
+def _redact_provider_text(value: object) -> str:
+    """Masks Twilio SIDs, credentials, and provider URLs before logging."""
+    text = str(value or "")
+    text = _TWILIO_URL_RE.sub("[twilio-api]", text)
+    text = _TWILIO_ACCOUNT_PATH_RE.sub("/2010-04-01/Accounts/[redacted]", text)
+    text = _TWILIO_SID_RE.sub(lambda m: f"{m.group(1)}***", text)
+    for sid, prefix in (
+        (settings.TWILIO_ACCOUNT_SID, "AC***"),
+        (settings.TWILIO_VERIFY_SERVICE_SID, "VA***"),
+    ):
+        if sid and len(sid) >= 6:
+            text = text.replace(sid, prefix)
+    return text
 
 
 def get_bundle_sid(country: str) -> Optional[str]:
@@ -195,8 +226,9 @@ async def search_available_numbers(
         code = "US"
 
     ntype = (number_type or "local").lower()
-    if ntype not in NUMBER_TYPE_SEGMENTS:
-        ntype = "local"
+    allowed_types = COUNTRY_NUMBER_TYPES.get(code, ("local",))
+    if ntype not in NUMBER_TYPE_SEGMENTS or ntype not in allowed_types:
+        ntype = allowed_types[0]
     segment = NUMBER_TYPE_SEGMENTS[ntype]
     requires_bundle = code in ("GB", "AU") and not bool(get_bundle_sid(code))
 
@@ -234,14 +266,24 @@ async def search_available_numbers(
                 err_msg = res.json().get("message") or err_msg
             except Exception:
                 pass
-            logger.warning("Twilio number search failed (%s): %s", res.status_code, err_msg)
+            logger.warning(
+                "Twilio number search failed (%s): %s",
+                res.status_code,
+                _redact_provider_text(err_msg),
+            )
+            if res.status_code == 404:
+                client_error = f"{segment} numbers are not available for {code}. Try Local or Toll-Free instead."
+            elif res.status_code in (401, 403):
+                client_error = "Telephony provider authentication failed. Please contact support."
+            else:
+                client_error = "Unable to search available phone numbers right now. Try another area code or number type."
             return {
                 "mode": "twilio",
                 "country": code,
                 "numberType": ntype,
                 "requiresBundle": requires_bundle,
                 "numbers": [],
-                "error": err_msg,
+                "error": client_error,
             }
 
         raw_list = res.json().get("available_phone_numbers") or []
@@ -269,14 +311,14 @@ async def search_available_numbers(
             "numbers": numbers,
         }
     except Exception as exc:
-        logger.warning("Twilio number search error: %s", exc)
+        logger.warning("Twilio number search error: %s", _redact_provider_text(exc))
         return {
             "mode": "twilio",
             "country": code,
             "numberType": ntype,
             "requiresBundle": requires_bundle,
             "numbers": [],
-            "error": str(exc),
+            "error": "Unable to reach the phone number provider right now. Please try again.",
         }
 
 
@@ -341,7 +383,11 @@ async def release_twilio_number(phone_number_sid: str) -> bool:
             )
         return res.status_code < 400
     except Exception as exc:
-        logger.warning("Twilio number release error for %s: %s", phone_number_sid, exc)
+        logger.warning(
+            "Twilio number release error for %s: %s",
+            _redact_provider_text(phone_number_sid),
+            _redact_provider_text(exc),
+        )
         return False
 
 
@@ -405,8 +451,8 @@ async def ensure_verify_service_sid() -> Optional[str]:
     except RuntimeError:
         raise
     except Exception as exc:
-        logger.warning("Twilio Verify service setup error: %s", exc)
-        raise RuntimeError(f"Could not initialize Twilio Verify service: {exc}") from exc
+        logger.warning("Twilio Verify service setup error: %s", _redact_provider_text(exc))
+        raise RuntimeError(f"Could not initialize Twilio Verify service: {_redact_provider_text(exc)}") from exc
 
 
 async def send_twilio_verify_otp(phone_e164: str, channel: str = "sms") -> dict[str, Any]:
@@ -514,5 +560,5 @@ async def find_recent_inbound_twilio_call(
                 }
         return None
     except Exception as exc:
-        logger.warning("Twilio recent inbound call check failed: %s", exc)
+        logger.warning("Twilio recent inbound call check failed: %s", _redact_provider_text(exc))
         return None

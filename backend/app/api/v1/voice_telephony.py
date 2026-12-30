@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import logging
 import secrets
 import time
 from typing import Any, Optional
@@ -21,6 +22,7 @@ from app.api.v1.voice_common import _get_client_ip, _get_webhook_url, _is_admin,
 from app.api.v1.voice_calls import _sync_vapi_calls_for_tenant
 
 router = APIRouter(tags=["CallColleague.ai"])
+logger = logging.getLogger("call_colleague.telephony")
 
 
 @router.get("/telephony/numbers/search")
@@ -195,7 +197,14 @@ async def telephony_otp(
             try:
                 return await twilio_telephony.send_twilio_verify_otp(phone_e164, channel)
             except RuntimeError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                logger.warning(
+                    "Twilio Verify OTP send failed: %s",
+                    twilio_telephony._redact_provider_text(exc),
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Could not send verification code. Check the phone number and try again.",
+                ) from exc
 
         dev_code = f"{secrets.randbelow(900000) + 100000}"
         _dev_otp_store[phone_e164] = {
@@ -224,7 +233,14 @@ async def telephony_otp(
                     phone_e164, code_clean
                 )
             except RuntimeError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
+                logger.warning(
+                    "Twilio Verify OTP check failed: %s",
+                    twilio_telephony._redact_provider_text(exc),
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail="Could not verify the code right now. Please try again.",
+                ) from exc
             verified = bool(check.get("verified"))
             mode = "twilio"
         else:

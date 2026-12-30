@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import secrets
 import time
 from typing import Optional
@@ -17,6 +18,7 @@ from app.services.vapi_service import _is_cross_country_transfer, _resolve_count
 from app.api.v1.voice_common import _enforce_post_call_quota, _find_tenant, _get_accessible_tenant_ids, _get_tenant_monthly_credit_state, _is_admin, _require_tenant_access, _serialize_appointment, _serialize_call, _serialize_tenant
 
 router = APIRouter(tags=["CallColleague.ai"])
+logger = logging.getLogger("call_colleague.developer")
 
 
 @router.get("/voice/keys")
@@ -354,4 +356,8 @@ async def developer_dispatch_call(
             max_duration_seconds=credit["maxCallDurationSeconds"],
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.warning("Vapi outbound call dispatch failed for tenant %s: %s", tenant.id, exc)
+        raise HTTPException(
+            status_code=502,
+            detail="Outbound call dispatch was rejected by the voice provider.",
+        ) from exc

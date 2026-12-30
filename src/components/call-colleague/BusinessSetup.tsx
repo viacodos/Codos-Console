@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
-import { Building2, Clock, Globe, Check, Wand2, Briefcase, Scissors, Stethoscope, Plane, Scale } from "lucide-react";
+import { Building2, Clock, Check, Wand2, Briefcase, Scissors, Stethoscope, Plane, Scale } from "lucide-react";
 import { useOnboardingStore } from "./CallColleagueContext";
 import { INDUSTRY_TEMPLATES } from "./industryTemplates";
 import { IndustryType } from "./types";
 import { Card, Button, Badge, Input, Select, cn } from "./ui";
-
-import { browserTimezone, timezoneOptions, localPreview } from "./timezones";
+import { TimezoneSelect } from "./TimezoneSelect";
 
 const INDUSTRY_ICON_MAP: Record<IndustryType, React.ElementType> = {
   salon: Scissors,
@@ -84,20 +83,6 @@ export const Step1BusinessInfo: React.FC = () => {
       }
     });
   };
-
-  const [minute, setMinute] = useState<number | null>(null);
-  React.useEffect(() => {
-    const tick = () => setMinute(Math.floor(Date.now() / 60000));
-    tick();
-    const timer = window.setInterval(tick, 10000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, []);
-  const zones = React.useMemo(() => minute === null ? [] :
-    timezoneOptions(timezone, new Date(minute * 60000)), [timezone, minute]);
 
   return (
     <div className="space-y-6">
@@ -178,33 +163,11 @@ export const Step1BusinessInfo: React.FC = () => {
             required
           />
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Operating Timezone
-              </label>
-              <button
-                type="button"
-                onClick={() => setBusinessInfo({ timezone: browserTimezone() })}
-                className="text-[11px] text-[#14B8A6] hover:text-[#2DD4BF] flex items-center gap-1 cursor-pointer"
-              >
-                <Globe className="w-3 h-3" /> Auto-detect
-              </button>
-            </div>
-            <Select
-              aria-label="Operating timezone"
-              options={zones}
-              searchable
-              value={timezone}
-              onChange={(e) => setBusinessInfo({ timezone: e.target.value })}
-            />
-            {minute !== null && (
-              <p className="flex items-center gap-1.5 text-xs text-slate-400">
-                <Clock size={13} aria-hidden="true" />
-                {localPreview(timezone, new Date(minute * 60000))}
-              </p>
-            )}
-          </div>
+          <TimezoneSelect
+            id="onboarding-operating-timezone"
+            value={timezone}
+            onChange={(tz) => setBusinessInfo({ timezone: tz })}
+          />
         </div>
 
         {industry === "custom" && (

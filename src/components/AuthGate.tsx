@@ -42,12 +42,10 @@ function useIsLightTheme(): boolean {
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const {
-    user,
-    token,
+    isAuthenticated,
     loading,
     sessionExpired,
     sessionExpiredEmail,
-    authRecoveryRequired,
   } = useAuth();
   const isLightTheme = useIsLightTheme();
 
@@ -60,7 +58,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (user && token && !sessionExpired && !authRecoveryRequired) {
+  if (isAuthenticated) {
     return <>{children}</>;
   }
 

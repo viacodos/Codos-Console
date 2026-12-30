@@ -5,18 +5,19 @@ import { clearServiceErrors, reportServiceError, type ServiceType } from "@/lib/
 import { backendApiV1Base } from "@/lib/backendApiBase";
 import {
   ACCESS_TOKEN_KEY,
-  isTokenCurrent,
-  parseJwtExpiryMs,
+  hasActiveSession,
+  setActiveSession,
   subscribeSessionExpired,
 } from "@/lib/sessionEvents";
 
 export type Profile = { picture?: string; id: string; full_name: string; email: string; country: string; contact_number: string; auth_provider: "email" | "google"; role: "user" | "admin"; account_status: "active" | "suspended"; created_at: string };
 export type Service = { service_type: "skybeak" | "call_colleague"; status: "active" | "pending_billing"; plan: string; api_key_prefix: string | null; created_at: string };
-export type Dashboard = { profile: Profile; role: Profile["role"]; services: Partial<Record<Service["service_type"], Service>>; onboarded_services: Service["service_type"][]; master_api_key_prefix: string | null; features: { service_type: string; name: string; href: string }[] };
+export type Dashboard = { profile: Profile; role: Profile["role"]; services: Partial<Record<Service["service_type"], Service>>; onboarded_services: Service["service_type"][]; master_api_key_prefix: string | null; session_expires_at?: number | null; features: { service_type: string; name: string; href: string }[] };
 
 const API = backendApiV1Base;
 const TOKEN_KEY = ACCESS_TOKEN_KEY;
 const PROFILE_KEY = "codos_profile";
+const LOGOUT_SIGNAL_KEY = "codos_logout_at";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 function serviceForPath(path: string): ServiceType | null {
@@ -56,7 +57,6 @@ function clearStoredSession() {
 type AuthState = {
   user: Profile | null;
   dashboard: Dashboard | null;
-  token: string | null;
   loading: boolean;
   isAuthenticated: boolean;
   authRecoveryRequired: boolean;
@@ -66,7 +66,7 @@ type AuthState = {
   login: (email: string, password: string) => Promise<void>;
   register: (values: { full_name: string; email: string; password: string; country: string; contact_number: string }) => Promise<void>;
   googleSignIn: (credential: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refresh: () => Promise<void>;
   validateSession: () => Promise<boolean>;
   request: (path: string, init?: RequestInit) => Promise<Response>;
@@ -74,7 +74,8 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [sessionExpiresAtMs, setSessionExpiresAtMs] = useState<number | null>(null);
   const [user, setUser] = useState<Profile | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,7 +85,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const clear = useCallback(() => {
     clearStoredSession();
-    setToken(null);
+    setActiveSession(false);
+    setAuthenticated(false);
+    setSessionExpiresAtMs(null);
     setUser(null);
     setDashboard(null);
     setSessionExpired(false);
@@ -93,17 +96,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearServiceErrors();
   }, []);
 
-  const expireSession = useCallback((expectedToken?: string) => {
-    let currentStored: string | null = null;
-    try {
-      currentStored = localStorage.getItem(TOKEN_KEY);
-    } catch {
-      currentStored = null;
-    }
-    if (expectedToken && currentStored && currentStored !== expectedToken) return;
+  const expireSession = useCallback(() => {
     const rememberedEmail = cachedProfile()?.email || "";
     clearStoredSession();
-    setToken(null);
+    setActiveSession(false);
+    setAuthenticated(false);
+    setSessionExpiresAtMs(null);
     setUser(null);
     setDashboard(null);
     setSessionExpired(true);
@@ -112,11 +110,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearServiceErrors();
   }, []);
 
-  const loadDashboard = useCallback(async (accessToken: string) => {
-    const response = await fetch(`${API}/users/me/dashboard`, { headers: { Authorization: `Bearer ${accessToken}` }, cache: "no-store" });
+  const applyDashboard = useCallback((data: Dashboard, expiresAtSeconds?: number | null) => {
+    const cached = cachedProfile();
+    if (cached?.id === data.profile.id && cached.picture && !data.profile.picture) {
+      data.profile.picture = cached.picture;
+    }
+    setDashboard(data);
+    setUser(data.profile);
+    setAuthenticated(true);
+    setActiveSession(true);
+    const resolvedExp =
+      typeof expiresAtSeconds === "number"
+        ? expiresAtSeconds
+        : typeof data.session_expires_at === "number"
+          ? data.session_expires_at
+          : null;
+    if (resolvedExp !== null) {
+      setSessionExpiresAtMs(resolvedExp * 1000);
+    }
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(data.profile));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const loadDashboard = useCallback(async () => {
+    const response = await fetch(`${API}/users/me/dashboard`, { credentials: "include", cache: "no-store" });
     if (!response.ok) {
       if (response.status === 401) {
-        expireSession(accessToken);
+        expireSession();
         throw new Error("Session expired. Please sign in again.");
       }
       if (response.status === 403) {
@@ -126,54 +149,67 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error("Could not load your workspace. Please retry.");
     }
     const data = await response.json() as Dashboard;
-    const cached = cachedProfile();
-    if (cached?.id === data.profile.id && cached.picture && !data.profile.picture) {
-      data.profile.picture = cached.picture;
-    }
-    setDashboard(data);
-    setUser(data.profile);
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(data.profile));
-  }, [clear, expireSession]);
+    applyDashboard(data);
+  }, [applyDashboard, clear, expireSession]);
 
   useEffect(() => {
     let active = true;
-    void Promise.resolve().then(async () => {
-      if (!active) return;
-      const saved = localStorage.getItem(TOKEN_KEY);
-      if (!saved || !isTokenCurrent(saved)) {
-        if (saved) expireSession(saved);
-        setLoading(false);
-        return;
-      }
-      setToken(saved);
-      setUser(cachedProfile());
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      // Ignore storage errors.
+    }
+    void (async () => {
       try {
-        await loadDashboard(saved);
+        const response = await fetch(`${API}/auth/session`, {
+          credentials: "include",
+          cache: "no-store",
+        });
+        if (!active) return;
+        if (response.ok) {
+          const data = await response.json() as {
+            authenticated?: boolean;
+            expired?: boolean;
+            session_expires_at?: number | null;
+            dashboard?: Dashboard | null;
+          };
+          if (data.authenticated && data.dashboard) {
+            applyDashboard(data.dashboard, data.session_expires_at ?? null);
+          } else if (data.expired) {
+            expireSession();
+          } else {
+            clear();
+          }
+        }
       } catch {
-        // Ignore transient hydration failures; 401 already triggered expireSession.
+        // Ignore transient hydration failures.
       } finally {
         if (active) setLoading(false);
       }
-    });
+    })();
     return () => {
       active = false;
     };
-  }, [expireSession, loadDashboard]);
+  }, [applyDashboard, clear, expireSession]);
 
   // Listen for 401 session-expiry notifications emitted by serviceFetch (SkyBeak & Call Colleague).
-  useEffect(() => subscribeSessionExpired((tokenUsed) => expireSession(tokenUsed)), [expireSession]);
+  useEffect(() => subscribeSessionExpired(() => expireSession()), [expireSession]);
 
-  // Proactively expire the session when the JWT reaches exp or when the user returns to the tab.
+  const isAuthenticated = Boolean(user && authenticated && !loading && !sessionExpired && !authRecoveryRequired);
+
   useEffect(() => {
-    if (!token) return;
-    const expMs = parseJwtExpiryMs(token);
-    if (expMs === null) return;
+    setActiveSession(isAuthenticated);
+  }, [isAuthenticated]);
+
+  // Proactively expire the session when the server-reported expiry is reached or when the user returns to the tab.
+  useEffect(() => {
+    if (!authenticated || sessionExpiresAtMs === null) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const checkExpiry = () => {
-      const remaining = expMs - Date.now();
+      const remaining = sessionExpiresAtMs - Date.now();
       if (remaining <= 0) {
-        expireSession(token);
+        expireSession();
         return;
       }
       if (timer) clearTimeout(timer);
@@ -192,12 +228,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", checkExpiry);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [token, expireSession]);
+  }, [authenticated, sessionExpiresAtMs, expireSession]);
 
   // Sync sign-out across browser tabs.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === TOKEN_KEY && !event.newValue) {
+      if (event.key === LOGOUT_SIGNAL_KEY && event.newValue) {
         clear();
       }
     };
@@ -206,38 +242,72 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clear]);
 
   const authenticate = async (path: string, body: object) => {
-    const response = await fetch(`${API}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const response = await fetch(`${API}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
     const result = await response.json();
     if (!response.ok) {
       const detail = result.detail;
       const message = typeof detail === "string" ? detail : Array.isArray(detail) ? detail[0]?.msg : "Authentication failed";
       throw new Error(message || "Authentication failed");
     }
-    localStorage.setItem(TOKEN_KEY, result.access_token);
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(result.user));
-    setToken(result.access_token);
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(result.user));
+    } catch {
+      // Ignore storage errors.
+    }
     setUser(result.user as Profile);
+    setAuthenticated(true);
+    setActiveSession(true);
+    setSessionExpiresAtMs(
+      typeof result.session_expires_at === "number" ? result.session_expires_at * 1000 : null
+    );
     setSessionExpired(false);
     setSessionExpiredEmail(null);
     setAuthRecoveryRequired(false);
     clearServiceErrors();
-    try { await loadDashboard(result.access_token); }
-    catch (error) { if (!localStorage.getItem(TOKEN_KEY)) throw error; }
+    try { await loadDashboard(); }
+    catch (error) { if (!hasActiveSession()) throw error; }
   };
 
+  const logout = useCallback(async () => {
+    try {
+      await fetch(`${API}/auth/logout`, {
+        method: "POST",
+        credentials: "include",
+        keepalive: true,
+        cache: "no-store",
+      });
+    } catch {
+      // Always clear local UI state even if the network request fails.
+    }
+    clear();
+    try {
+      localStorage.setItem(LOGOUT_SIGNAL_KEY, String(Date.now()));
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [clear]);
+
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
-    const accessToken = localStorage.getItem(TOKEN_KEY);
     const service = serviceForPath(path);
     try {
-      const response = await fetch(`${API}${path}`, { ...init, headers: { ...init.headers, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, cache: "no-store" });
+      const response = await fetch(`${API}${path}`, {
+        ...init,
+        credentials: "include",
+        cache: "no-store",
+      });
       if (
         response.status === 401 &&
-        accessToken &&
-        accessToken === localStorage.getItem(TOKEN_KEY) &&
+        hasActiveSession() &&
         !path.startsWith("/admin/") &&
         !path.startsWith("/auth/")
       ) {
-        expireSession(accessToken);
+        expireSession();
         return response;
       }
       if (response.ok && path.startsWith("/users/me/")) setAuthRecoveryRequired(false);
@@ -250,22 +320,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [expireSession]);
 
   const validateSession = useCallback(async () => {
-    const accessToken = localStorage.getItem(TOKEN_KEY);
-    if (!accessToken || !isTokenCurrent(accessToken)) {
-      if (accessToken) expireSession(accessToken);
+    try {
+      await loadDashboard();
+      return true;
+    } catch {
       return false;
     }
-    try { await loadDashboard(accessToken); return true; } catch { return Boolean(localStorage.getItem(TOKEN_KEY) && user); }
-  }, [expireSession, loadDashboard, user]);
+  }, [loadDashboard]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         dashboard,
-        token,
         loading,
-        isAuthenticated: Boolean(user && token && !loading && !sessionExpired && !authRecoveryRequired),
+        isAuthenticated,
         authRecoveryRequired,
         sessionExpired,
         sessionExpiredEmail,
@@ -273,8 +342,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login: (email, password) => authenticate("/auth/login", { email, password }),
         register: values => authenticate("/auth/signup", values),
         googleSignIn: credential => authenticate("/auth/google", { credential }),
-        logout: clear,
-        refresh: async () => { const accessToken = localStorage.getItem(TOKEN_KEY); if (accessToken) await loadDashboard(accessToken); },
+        logout,
+        refresh: async () => { if (hasActiveSession()) await loadDashboard(); },
         validateSession,
         request,
       }}

@@ -993,18 +993,39 @@ export const Step6CalendarAndPhone: React.FC = () => {
     CARRIER_FORWARDING_CODES.find((c) => c.id === state.selectedCarrierId) ||
     CARRIER_FORWARDING_CODES[0];
 
+  const effectiveNumberType: PhoneNumberType =
+    state.phoneCountry === "US" && numberType === "mobile"
+      ? "local"
+      : numberType;
+
+  const numberTypeOptions =
+    state.phoneCountry === "US"
+      ? [
+          { value: "local", label: "Local Number" },
+          { value: "tollfree", label: "Toll-Free" },
+        ]
+      : [
+          { value: "local", label: "Local Number" },
+          { value: "mobile", label: "Mobile Number" },
+          { value: "tollfree", label: "Toll-Free" },
+        ];
+
   const runNumberSearch = async (
     targetCountry: PhoneCountry = state.phoneCountry,
     targetAreaCode: string = areaCode,
-    targetNumberType: PhoneNumberType = numberType
+    targetNumberType: PhoneNumberType = effectiveNumberType
   ) => {
     setIsSearchingNumbers(true);
     setSearchError(null);
+    const safeType: PhoneNumberType =
+      targetCountry === "US" && targetNumberType === "mobile"
+        ? "local"
+        : targetNumberType;
     try {
       const res = await api.searchAvailableNumbers(
         targetCountry,
         targetAreaCode,
-        targetNumberType
+        safeType
       );
       setAvailableNumbers(res.numbers || []);
       setSearchMode(res.mode);
@@ -1039,7 +1060,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
     }
     let cancelled = false;
     api
-      .searchAvailableNumbers(state.phoneCountry, areaCode, numberType)
+      .searchAvailableNumbers(state.phoneCountry, areaCode, effectiveNumberType)
       .then((res) => {
         if (cancelled) return;
         setAvailableNumbers(res.numbers || []);
@@ -1067,7 +1088,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.telephonySetupType, state.phoneCountry, numberType, useByoTwilio]);
+  }, [state.telephonySetupType, state.phoneCountry, effectiveNumberType, useByoTwilio]);
 
   const handleSendOtp = async () => {
     if (!state.forwardingNumber.trim()) return;
@@ -1505,15 +1526,11 @@ export const Step6CalendarAndPhone: React.FC = () => {
 
                     <Select
                       label="Number Type"
-                      value={numberType}
+                      value={effectiveNumberType}
                       onChange={(e) =>
                         setNumberType(e.target.value as PhoneNumberType)
                       }
-                      options={[
-                        { value: "local", label: "Local Number" },
-                        { value: "mobile", label: "Mobile Number" },
-                        { value: "tollfree", label: "Toll-Free" },
-                      ]}
+                      options={numberTypeOptions}
                     />
 
                     <Input
@@ -1536,7 +1553,7 @@ export const Step6CalendarAndPhone: React.FC = () => {
                         void runNumberSearch(
                           state.phoneCountry,
                           areaCode,
-                          numberType
+                          effectiveNumberType
                         )
                       }
                       isLoading={isSearchingNumbers}

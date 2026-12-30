@@ -76,6 +76,7 @@ export default function ApiDocsViewer({ api }: Props) {
     try {
       const requestOptions: RequestInit = {
         method: selected.method,
+        credentials: "omit",
         headers: {
           ...(customerApiKey ? { "X-CODOS-API-Key": customerApiKey } : {}),
           Accept: "application/json",

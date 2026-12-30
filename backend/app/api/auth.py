@@ -11,7 +11,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives import hashes
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.users import RegisterRequest, register, user_profile
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token
+from app.core.security import create_access_token_with_expiry, set_session_cookie
 from app.models.user import User
 
 router = APIRouter(tags=["auth"])
@@ -36,10 +36,10 @@ class GoogleRequest(BaseModel):
 
 
 @router.post("/auth/signup", status_code=201)
-async def signup(body: SignupRequest, db: AsyncSession = Depends(get_db)):
+async def signup(body: SignupRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     if not body.country.strip() or not body.contact_number.strip():
         raise HTTPException(status_code=422, detail="Country and WhatsApp / Telegram number are required")
-    return await register(body, db)
+    return await register(body, request, response, db)
 
 
 def decode_segment(value: str) -> dict:
@@ -82,7 +82,7 @@ async def verify_google_credential(credential: str) -> dict:
 
 
 @router.post("/auth/google")
-async def google_sign_in(body: GoogleRequest, db: AsyncSession = Depends(get_db)):
+async def google_sign_in(body: GoogleRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)):
     if not settings.GOOGLE_CLIENT_ID:
         raise HTTPException(status_code=503, detail="Google sign-in is not configured in this environment")
     claims = await verify_google_credential(body.credential)
@@ -126,4 +126,6 @@ async def google_sign_in(body: GoogleRequest, db: AsyncSession = Depends(get_db)
     picture = claims.get("picture")
     if isinstance(picture, str) and picture.startswith("https://"):
         profile["picture"] = picture
-    return {"access_token": create_access_token(user.id), "token_type": "bearer", "user": profile}
+    token, exp = create_access_token_with_expiry(user.id)
+    set_session_cookie(response, request, token)
+    return {"access_token": token, "token_type": "bearer", "session_expires_at": exp, "user": profile}

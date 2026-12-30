@@ -641,7 +641,11 @@ async def publish_agent_to_vapi(
                 await db.commit()
                 vapi_synced = True
             except Exception as exc:
-                raise HTTPException(status_code=400, detail=f"Vapi creation failed: {exc}") from exc
+                logger.warning("Vapi assistant creation failed for tenant %s: %s", tenant.id, exc)
+                raise HTTPException(
+                    status_code=502,
+                    detail="Voice provider rejected the assistant configuration. Please try again.",
+                ) from exc
         else:
             return {
                 "published": True,
@@ -655,9 +659,10 @@ async def publish_agent_to_vapi(
         vapi_synced = await update_vapi_assistant(target_vapi_id, assistant_dto)
 
     if not vapi_synced:
+        logger.warning("Vapi assistant update rejected for tenant %s", tenant.id)
         raise HTTPException(
             status_code=502,
-            detail=f"Vapi API rejected the update for assistant {target_vapi_id}. Please verify VAPI_PRIVATE_API_KEY in backend/.env.",
+            detail="Voice provider rejected the assistant update. Please try again later.",
         )
 
     return {

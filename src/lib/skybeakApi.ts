@@ -12,11 +12,7 @@ async function responseError(res: Response, fallback: string): Promise<Error> {
 }
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  const token = typeof window === "undefined" ? null : localStorage.getItem("codos_access_token");
-  return {
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...extra,
-  };
+  return { ...extra };
 }
 
 export interface CatalogModel {

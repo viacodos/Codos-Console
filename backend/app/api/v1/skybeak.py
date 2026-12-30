@@ -1,4 +1,5 @@
 import io
+import logging
 import os
 import asyncio
 import json
@@ -58,6 +59,7 @@ from app.rag.pipeline import (
 from app.services.model_engine import model_engine, DEFAULT_CATALOG_MODELS
 
 router = APIRouter(prefix="/skybeak", tags=["SkyBeak AI Platform"])
+logger = logging.getLogger("skybeak.api")
 
 
 # ---------------------------------------------------------------------------
@@ -668,7 +670,11 @@ async def _execute_rag_chat(
                 temperature=payload.temperature if payload.temperature is not None else model.temperature,
             )
         except Exception as exc:
-            raise HTTPException(status_code=503, detail=f"Inference failed: {exc}. Retry the request.") from exc
+            logger.warning("SkyBeak inference failed for model %s: %s", model.id, exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Inference failed. Please retry the request.",
+            ) from exc
     await check_tokens(db, model.user_id, gen["prompt_tokens"] + gen["completion_tokens"], lock=True)
     gen["latency_ms"] = int((time.perf_counter() - started) * 1000)
 

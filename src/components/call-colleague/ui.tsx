@@ -207,6 +207,7 @@ export const Input: React.FC<InputProps> = ({
 export interface SelectOption {
   value: string;
   label: string;
+  keywords?: string;
 }
 
 export interface SelectGroup {
@@ -226,6 +227,7 @@ interface SelectProps {
   size?: "sm" | "md";
   icon?: React.ReactNode;
   searchable?: boolean;
+  searchPlaceholder?: string;
   disabled?: boolean;
   required?: boolean;
   className?: string;
@@ -245,6 +247,7 @@ export const Select: React.FC<SelectProps> = ({
   size = "md",
   icon,
   searchable,
+  searchPlaceholder = "Search...",
   disabled = false,
   className,
   menuClassName,
@@ -283,14 +286,14 @@ export const Select: React.FC<SelectProps> = ({
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return normalizedGroups;
+    const tokens = q.split(/\s+/).filter(Boolean);
     return normalizedGroups
       .map((g) => ({
         ...g,
-        options: g.options.filter(
-          (o) =>
-            o.label.toLowerCase().includes(q) ||
-            o.value.toLowerCase().includes(q)
-        ),
+        options: g.options.filter((o) => {
+          const haystack = `${o.label} ${o.value} ${o.keywords ?? ""}`.toLowerCase();
+          return tokens.every((token) => haystack.includes(token));
+        }),
       }))
       .filter((g) => g.options.length > 0);
   }, [normalizedGroups, searchQuery]);
@@ -501,7 +504,7 @@ export const Select: React.FC<SelectProps> = ({
                       setHighlightedIndex(0);
                     }}
                     onKeyDown={handleTriggerKeyDown}
-                    placeholder="Search..."
+                    placeholder={searchPlaceholder}
                     className="cc-select-search w-full rounded-lg bg-slate-950/90 border border-slate-800 pl-8 pr-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#14B8A6]"
                   />
                 </div>

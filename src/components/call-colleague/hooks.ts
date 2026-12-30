@@ -425,12 +425,6 @@ export function getCcAuthHeaders(
   } else if (extra) {
     Object.assign(headers, extra);
   }
-  if (typeof window !== "undefined" && !headers.Authorization) {
-    const token = window.localStorage.getItem("codos_access_token");
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-  }
   return headers;
 }
 

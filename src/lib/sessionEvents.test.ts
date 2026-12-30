@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   extractBearerToken,
+  hasActiveSession,
   isTokenCurrent,
   notifySessionExpired,
   parseJwtExpiryMs,
+  setActiveSession,
   shouldTriggerSessionExpiry,
   subscribeSessionExpired,
 } from "./sessionEvents";
@@ -39,7 +41,7 @@ describe("sessionEvents", () => {
     expect(extractBearerToken(undefined)).toBeNull();
   });
 
-  it("triggers expiry only for matching customer tokens outside admin/auth routes", () => {
+  it("triggers expiry only for matching customer tokens outside admin/auth/api routes", () => {
     const token = "customer-token";
     const auth = { Authorization: `Bearer ${token}` };
 
@@ -51,11 +53,44 @@ describe("sessionEvents", () => {
       shouldTriggerSessionExpiry("/api/v1/admin/call-colleague/usage/summary", auth, token)
     ).toBe(false);
     expect(shouldTriggerSessionExpiry("/api/v1/auth/login", auth, token)).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/gateway/call-colleague", auth, token)).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/voice/v1/calls", auth, token)).toBe(false);
     expect(shouldTriggerSessionExpiry("/api/v1/agents", { Authorization: "Bearer other" }, token)).toBe(
       false
     );
     expect(shouldTriggerSessionExpiry("/api/v1/agents", undefined, token)).toBe(false);
     expect(shouldTriggerSessionExpiry("/api/v1/agents", auth, null)).toBe(false);
+  });
+
+  it("triggers expiry for active cookie sessions unless excluded or using API keys", () => {
+    setActiveSession(false);
+    expect(hasActiveSession()).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/agents", undefined, false)).toBe(false);
+
+    setActiveSession(true);
+    expect(hasActiveSession()).toBe(true);
+    expect(shouldTriggerSessionExpiry("/api/v1/agents", undefined, true)).toBe(true);
+    expect(
+      shouldTriggerSessionExpiry(
+        "https://codos-console-three.vercel.app/api/v1/skybeak/models",
+        { "Content-Type": "application/json" },
+        true
+      )
+    ).toBe(true);
+    expect(shouldTriggerSessionExpiry("/api/v1/admin/ops", undefined, true)).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/auth/session", undefined, true)).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/gateway/test", undefined, true)).toBe(false);
+    expect(shouldTriggerSessionExpiry("/api/v1/voice/v1/calls", undefined, true)).toBe(false);
+    expect(
+      shouldTriggerSessionExpiry("/api/v1/skybeak/models", { "X-CODOS-API-Key": "sb_live_x" }, true)
+    ).toBe(false);
+    expect(
+      shouldTriggerSessionExpiry("/api/v1/agents", { "X-Voice-API-Key": "vc_x" }, true)
+    ).toBe(false);
+    expect(
+      shouldTriggerSessionExpiry("/api/v1/agents", { Authorization: "Bearer custom" }, true)
+    ).toBe(false);
+    setActiveSession(false);
   });
 
   it("notifies subscribers until unsubscribed", () => {

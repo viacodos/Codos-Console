@@ -114,6 +114,7 @@ export interface AdminStoreState {
   setAdminVoicePersona: (persona: VoicePersona) => void;
   setAdminLlmModel: (provider: LlmProvider, model: string) => void;
   setAdminPlanTier: (tier: PlanTier) => void;
+  setAdminTimezone: (timezone: string) => void;
 
   addAdminService: (service: ServiceItem) => void;
   updateAdminService: (id: string, updates: Partial<ServiceItem>) => void;
@@ -181,7 +182,7 @@ export const CallColleagueProvider: React.FC<{
   children: React.ReactNode;
   initialView?: CallColleagueView;
 }> = ({ children, initialView = "onboarding" }) => {
-  const { token } = useAuth();
+  const { isAuthenticated: isAuthSessionActive, user: authUser } = useAuth();
   const [activeView, setActiveView] = useState<CallColleagueView>(() => {
     if (typeof window === "undefined") return initialView;
     const saved = window.sessionStorage.getItem("cc_active_view_v1");
@@ -242,17 +243,17 @@ export const CallColleagueProvider: React.FC<{
   );
 
   // Admin Store State
-  const [user, setUser] = useState<AdminUser | null>(token ? null : DEFAULT_ADMIN_USER);
-  const [agents, setAgents] = useState<AdminUser[]>(token ? [] : [DEFAULT_ADMIN_USER]);
+  const [user, setUser] = useState<AdminUser | null>(isAuthSessionActive ? null : DEFAULT_ADMIN_USER);
+  const [agents, setAgents] = useState<AdminUser[]>(isAuthSessionActive ? [] : [DEFAULT_ADMIN_USER]);
   const [agentsLoaded, setAgentsLoaded] = useState<boolean>(false);
   const [syncStates, setSyncStates] = useState<Record<string, VapiSyncStatus>>({});
   const vapiSyncStatus = user ? syncStates[user.id] ?? "idle" : "idle";
   const pendingEdits = React.useRef(new Map<string, Partial<AdminUser>>());
   const syncing = React.useRef(new Set<string>());
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [callLogs, setCallLogs] = useState<CallLogItem[]>(token ? [] : MOCK_CALL_LOGS);
+  const [callLogs, setCallLogs] = useState<CallLogItem[]>(isAuthSessionActive ? [] : MOCK_CALL_LOGS);
   const [appointments, setAppointments] =
-    useState<AppointmentItem[]>(token ? [] : MOCK_APPOINTMENTS);
+    useState<AppointmentItem[]>(isAuthSessionActive ? [] : MOCK_APPOINTMENTS);
 
   const [activityError, setActivityError] = useState<string | null>(null);
   const activityRequest = React.useRef(0);
@@ -361,7 +362,7 @@ export const CallColleagueProvider: React.FC<{
     const loadPersistedState = async () => {
       activityRequest.current++;
       setActivityError(null);
-      if (!token) {
+      if (!isAuthSessionActive) {
         if (!active) return;
         setAgents([DEFAULT_ADMIN_USER]);
         setUser(DEFAULT_ADMIN_USER);
@@ -411,7 +412,7 @@ export const CallColleagueProvider: React.FC<{
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [isAuthSessionActive, authUser?.id]);
 
   const onboardingValue: OnboardingStoreState = {
     currentStep,
@@ -672,6 +673,16 @@ export const CallColleagueProvider: React.FC<{
       setUser((prev) => (prev ? { ...prev, planTier: tier } : null));
       if (user) {
         pushTenantUpdates(user.id, { planTier: tier });
+      }
+    },
+
+    setAdminTimezone: (timezone) => {
+      setUser((prev) => (prev ? { ...prev, timezone } : null));
+      if (user) {
+        setAgents((list) =>
+          list.map((a) => (a.id === user.id ? { ...a, timezone } : a))
+        );
+        pushTenantUpdates(user.id, { timezone });
       }
     },
 

@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
+import { buildSecurityHeaders } from "./src/lib/securityHeaders";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: buildSecurityHeaders(),
+      },
+    ];
+  },
   webpack(config) {
     config.module.rules.push({
       test: /globals\.css$/,
